@@ -42,6 +42,17 @@ foreach ($name in 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_UPDATER_PUBKEY', 'TAURI_SI
     }
 }
 
+function Test-UniversalEngineStage($Root, $Stamp) {
+    foreach ($backend in 'cuda12', 'cuda13') {
+        if ($Stamp.cuda_builds -notcontains $backend) { return $false }
+        if (-not (Test-Path -LiteralPath (Join-Path $Root "$backend/ggml-cuda.dll") -PathType Leaf)) { return $false }
+    }
+    foreach ($file in 'yue-server.exe', 'cudart64_12.dll', 'ggml-vulkan.dll', 'ggml-cpu-x64.dll', 'ggml.dll', 'ggml-base.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll') {
+        if (-not (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf)) { return $false }
+    }
+    return $true
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $desktopRoot = Join-Path $repoRoot 'desktop'
 $tauriRoot = Join-Path $desktopRoot 'src-tauri'
@@ -57,15 +68,26 @@ try {
     # Native tools write progress to stderr; exit codes are the verdict.
     $ErrorActionPreference = 'Continue'
 
+    # Optional runtime-only cache for offline setup. Its contents stay outside the installer.
+    node (Join-Path $PSScriptRoot 'check-native-runtime-cache.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Native runtime release cache verification failed.' }
+
     # The engine is rebuilt only when the staged one is not the pinned commit
     # for this backend: a CUDA build of ggml is the slow part of a release.
     $stampPath = Join-Path $engineResourceRoot 'runtime.json'
     $stamp = if (Test-Path $stampPath) { Get-Content -Raw $stampPath | ConvertFrom-Json } else { $null }
-    $stagedIsCurrent = $stamp -and $stamp.commit -eq $engineSource.commit -and $stamp.backend -eq $RuntimeBackend -and $stamp.cuda_architecture -eq 'universal' -and ($RuntimeBackend -ne 'all' -or @($stamp.cuda_builds).Count -eq 2) -and (Test-Path (Join-Path $engineResourceRoot 'yue-server.exe'))
+    $stagedIsCurrent = $stamp -and $stamp.commit -eq $engineSource.commit -and $stamp.backend -eq $RuntimeBackend -and $stamp.cuda_architecture -eq 'universal' -and ($RuntimeBackend -ne 'all' -or (Test-UniversalEngineStage $engineResourceRoot $stamp)) -and (Test-Path (Join-Path $engineResourceRoot 'yue-server.exe'))
     if (-not $stagedIsCurrent) {
         & (Join-Path $PSScriptRoot 'build-yue-runtime.ps1') -OutputDirectory $engineResourceRoot -RuntimeBackend $RuntimeBackend -CudaArchitecture universal -Cuda12Root $Cuda12Root
         if (-not $?) { throw "The nested build script failed; release packaging stopped." }
         if ($LASTEXITCODE -ne 0) { throw "the engine runtime build failed with exit code $LASTEXITCODE" }
+    }
+
+    if ($RuntimeBackend -eq 'all' -and -not $stagedIsCurrent) {
+        $builtStamp = Get-Content -Raw -LiteralPath $stampPath -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if (-not (Test-UniversalEngineStage $engineResourceRoot $builtStamp)) {
+            throw 'The universal engine is missing runtime files. Release packaging stopped.'
+        }
     }
 
     # The VST host follows the trainer's HOT-Step commit; rebuilt only when that moves.
@@ -99,9 +121,12 @@ try {
         Pop-Location
     }
 
+    $ErrorActionPreference = 'Stop'
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-    $bundleRoot = Join-Path $tauriRoot 'target\release\bundle'
-    $nsisInstaller = Get-ChildItem -Recurse -File (Join-Path $bundleRoot 'nsis') -Filter "*_$($Version)_x64-setup.exe" | Select-Object -First 1
+    $targetRelease = node (Join-Path $PSScriptRoot 'release-target-dir.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not locate desktop Cargo output.' }
+    $productName = (Get-Content -Raw (Join-Path $tauriRoot 'tauri.conf.json') | ConvertFrom-Json).productName
+    $nsisInstaller = Get-Item -LiteralPath (Join-Path $targetRelease "bundle\nsis\$($productName)_$($Version)_x64-setup.exe") -ErrorAction SilentlyContinue
     if (-not $nsisInstaller) { throw "the NSIS installer for $Version is missing" }
     $signaturePath = "$($nsisInstaller.FullName).sig"
     if (-not (Test-Path $signaturePath)) { throw "the updater signature is missing: $signaturePath" }
@@ -119,7 +144,7 @@ try {
     $portableRoot = Join-Path $releaseDir "YuE2-Studio-$Version-portable"
     if (Test-Path $portableRoot) { Remove-Item -Recurse -Force $portableRoot }
     New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
-    Copy-Item (Join-Path $tauriRoot "target\release\$binaryName.exe") (Join-Path $portableRoot "$binaryName.exe") -Force
+    Copy-Item (Join-Path $targetRelease "$binaryName.exe") (Join-Path $portableRoot "$binaryName.exe") -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $portableRoot 'resources') | Out-Null
     Copy-Item $engineResourceRoot (Join-Path $portableRoot 'resources\yue2-cpp') -Recurse -Force
     Get-ChildItem (Join-Path $portableRoot 'resources\yue2-cpp') -Filter '*.pdb' | Remove-Item -Force
@@ -140,6 +165,7 @@ try {
             }
         }
     }
+    $latest.platforms['windows-x86_64-nsis'] = $latest.platforms['windows-x86_64']
     # A byte-order mark in front of the JSON makes the updater reject it.
     [System.IO.File]::WriteAllText(
         (Join-Path $releaseDir 'latest.json'),

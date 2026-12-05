@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Layers, Plus, X } from 'lucide-react';
+import React from 'react';
+import { Notice } from './kit/Notice';
+import { PickerOption, PickerPill } from './kit/PickerPill';
+import { ArrowUpRight, Layers, Plus, X } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
-import { AdapterUse, InstalledAdapter, SCORE_STRENGTH_LIMIT, familyLabel, localized, scoreStrength, startingScales, useAdapterLibrary } from '../services/adapters';
+import { type AdapterLibrary, AdapterUse, InstalledAdapter, SCORE_STRENGTH_LIMIT, familyLabel, localized, scoreStrength, startingScales, useAdapterLibrary } from '../services/adapters';
 import { NumberField } from './NumberField';
 
 /**
@@ -14,44 +16,34 @@ interface AdapterPickerProps {
   value: AdapterUse[];
   onChange: (next: AdapterUse[]) => void;
   /** A picked adapter's trigger word goes into the style, a removed one comes out. */
-  onTrigger: (word: string, present: boolean) => void;
+  onTrigger?: (word: string, present: boolean) => void;
   /** Renders the card frame the rest of the form uses. */
   frame: (title: string, icon: React.ReactNode, actions: React.ReactNode, body: React.ReactNode) => React.ReactElement;
   iconClass: string;
+  nativeLibrary?: AdapterLibrary;
 }
 
-export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, onTrigger, frame, iconClass }) => {
+export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, onTrigger, frame, iconClass, nativeLibrary }) => {
   const { t, language } = useI18n();
   const tt = t as unknown as (key: string) => string;
-  const { installed, slots, model } = useAdapterLibrary();
+  const localLibrary = useAdapterLibrary(!nativeLibrary);
+  const { installed, slots, model } = nativeLibrary ?? localLibrary;
   /** An adapter made for the other size of the model, which the engine cannot merge. */
   const otherSize = (adapter?: InstalledAdapter) => Boolean(adapter?.model && adapter.model !== 'lm' && model && adapter.model !== model);
-  const [choosing, setChoosing] = useState(false);
-  const menu = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!choosing) return;
-    const close = (event: MouseEvent) => {
-      if (menu.current && !menu.current.contains(event.target as Node)) setChoosing(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [choosing]);
 
   const roleOf = (slot: string) => slots.find(entry => entry.id === slot)?.role ?? '';
   const openPage = () => window.dispatchEvent(new CustomEvent('yue:navigate', { detail: 'adapters' }));
 
   const add = (adapter: InstalledAdapter) => {
-    setChoosing(false);
     onChange([...value, { id: adapter.id, scales: startingScales(adapter, slots) }]);
-    if (adapter.trigger) onTrigger(adapter.trigger, true);
+    if (adapter.trigger) onTrigger?.(adapter.trigger, true);
   };
 
   const remove = (id: string) => {
     onChange(value.filter(use => use.id !== id));
     const trigger = installed.find(adapter => adapter.id === id)?.trigger;
     if (trigger && !value.some(use => use.id !== id && installed.find(adapter => adapter.id === use.id)?.trigger === trigger)) {
-      onTrigger(trigger, false);
+      onTrigger?.(trigger, false);
     }
   };
 
@@ -60,9 +52,9 @@ export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, o
 
   const available = installed.filter(adapter => !adapter.error && !value.some(use => use.id === adapter.id));
 
-  const actions = (
-    <button type="button" onClick={openPage} className={iconClass} title={t('adaptersOpenPage')}>
-      <Layers size={14} />
+  const actions = nativeLibrary ? null : (
+    <button type="button" onClick={openPage} className={iconClass} title={t('adaptersOpenPage')} aria-label={t('adaptersOpenPage')}>
+      <ArrowUpRight size={14} aria-hidden />
     </button>
   );
 
@@ -86,16 +78,11 @@ export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, o
               </button>
             </div>
             {!adapter && (
-              <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-300">
-                <AlertTriangle size={12} />
-                {t('adaptersMissing')}
-              </p>
+              <div className="mt-1"><Notice variant="plain" role={null} text={t('adaptersMissing')} /></div>
             )}
+            {adapter?.training_base_matches === false && <div className="mt-1"><Notice variant="plain" role={null} text={`${t('trainingBase')} · ${adapter.origin.training_base?.id ?? ''}`} /></div>}
             {adapter?.model && otherSize(adapter) && model && (
-              <p className="mt-1 flex items-start gap-1 text-[11px] leading-4 text-amber-600 dark:text-amber-300">
-                <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                {t('adaptersFamilyOther').replace('{model}', familyLabel(adapter.model)).replace('{current}', familyLabel(model))}
-              </p>
+              <div className="mt-1"><Notice variant="plain" role={null} text={t('adaptersFamilyOther').replace('{model}', familyLabel(adapter.model)).replace('{current}', familyLabel(model))} /></div>
             )}
             {touched.map(slot => {
               const scale = use.scales[slot] ?? 0;
@@ -116,7 +103,7 @@ export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, o
                     disabled={use.disabled}
                     aria-label={`${adapter ? localized(adapter.name, language) : use.id} · ${roleOf(slot) ? tt(`adapterRole_${roleOf(slot)}`) : slot}`}
                     onChange={event => setScale(use.id, slot, Number(event.target.value))}
-                    className="mt-1.5 h-1 w-full cursor-pointer accent-pink-500"
+                    className="mt-1.5 h-5 w-full cursor-pointer accent-pink-500"
                   />
                 </div>
               );
@@ -126,54 +113,34 @@ export const AdapterPicker: React.FC<AdapterPickerProps> = ({ value, onChange, o
       })}
 
       {scoreStrength(value, slots) > SCORE_STRENGTH_LIMIT && (
-        <p className="flex items-start gap-1 text-[11px] leading-4 text-amber-600 dark:text-amber-300">
-          <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-          {t('adaptersScoreStrong')}
-        </p>
+        <Notice variant="plain" role={null} text={t('adaptersScoreStrong')} />
       )}
 
       {installed.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-zinc-500">{t('adaptersNoneInstalled')}</span>
-          <button type="button" onClick={openPage} className="text-xs font-semibold text-pink-600 hover:underline dark:text-pink-400">
+          {!nativeLibrary && <button type="button" onClick={openPage} className="text-xs font-semibold text-pink-600 hover:underline dark:text-pink-400">
             {t('adaptersOpenPage')}
-          </button>
+          </button>}
         </div>
       ) : (
         available.length > 0 && (
-          <div ref={menu} className="relative">
-            <button
-              type="button"
-              onClick={() => setChoosing(open => !open)}
-              aria-expanded={choosing}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 py-2 text-xs font-semibold text-zinc-600 hover:border-pink-400 hover:text-pink-600 dark:border-white/15 dark:text-zinc-300"
-            >
-              <Plus size={13} />
-              {t('adaptersAdd')}
-            </button>
-            {choosing && (
-              <div className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-                {available.map(adapter => (
-                  <button
-                    key={adapter.id}
-                    type="button"
-                    onClick={() => add(adapter)}
-                    className="flex w-full items-center justify-between gap-2 border-b border-zinc-100 px-3 py-2 text-left last:border-b-0 hover:bg-zinc-100 dark:border-white/5 dark:hover:bg-white/5"
-                  >
-                    <span className="min-w-0 truncate text-sm text-zinc-800 dark:text-zinc-200">{localized(adapter.name, language)}</span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {adapter.model && (
-                        <span className={`text-[10px] font-bold ${otherSize(adapter) ? 'text-amber-600 dark:text-amber-300' : 'text-zinc-400'}`}>{familyLabel(adapter.model)}</span>
-                      )}
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-pink-600 dark:text-pink-300">
-                        {tt(`adapterKind_${adapter.kind}`) || adapter.kind}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <PickerPill look="add" label={t('adaptersAdd')} showLabel={false} status={<Plus size={13} aria-hidden />} value={t('adaptersAdd')}>
+            {close => <>
+              {available.map(adapter => <PickerOption action key={adapter.id} value={adapter.id} selected={false} disabled={adapter.training_base_matches === false}
+                name={localized(adapter.name, language)}
+                hint={adapter.origin.training_base ? `${t('trainingBase')} · ${adapter.origin.training_base.id}` : undefined}
+                side={<span className="flex items-center gap-1.5">
+                  {adapter.model && <span className={otherSize(adapter) ? 'text-amber-600 dark:text-amber-300' : ''}>{familyLabel(adapter.model)}</span>}
+                  <span className="uppercase tracking-wide text-pink-600 dark:text-pink-300">{tt(`adapterKind_${adapter.kind}`) || adapter.kind}</span>
+                </span>}
+                onPick={() => { close(); add(adapter); }} />)}
+              {!nativeLibrary && <>
+                <div role="separator" className="my-1 border-t border-zinc-200 dark:border-white/10" />
+                <PickerOption action selected={false} name={t('adaptersOpenPage')} side="↗" onPick={() => { close(); openPage(); }} />
+              </>}
+            </>}
+          </PickerPill>
         )
       )}
     </div>

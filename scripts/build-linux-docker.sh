@@ -8,11 +8,12 @@ set -euo pipefail
 if [ "${1:-}" = "--inside" ]; then
   export DEBIAN_FRONTEND=noninteractive APPIMAGE_EXTRACT_AND_RUN=1 RUSTUP_TOOLCHAIN=stable CARGO_TERM_COLOR=never NODE_OPTIONS=--dns-result-order=ipv4first
   export CARGO_HOME=/cache/cargo RUSTUP_HOME=/cache/rustup npm_config_cache=/cache/npm XDG_CACHE_HOME=/cache/xdg PATH=/cache/cargo/bin:/cache/node/bin:$PATH
+  export CCACHE_DIR=/cache/ccache CCACHE_MAXSIZE=20G
   # this machine's DNS answers AAAA first and the IPv6 routes go nowhere: apt would wait on them forever
   printf 'Acquire::ForceIPv4 "true";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/99ipv4
   echo "[..] packages"
   apt-get update -q >/dev/null
-  apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives=/cache/apt build-essential pkg-config cmake ninja-build nasm autoconf automake libtool \
+  apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives=/cache/apt ccache build-essential pkg-config cmake ninja-build nasm autoconf automake libtool \
     curl ca-certificates git unzip xz-utils libssl-dev libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
     librsvg2-dev patchelf file libfuse2 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav libvulkan-dev >/dev/null
   if [ ! -x /cache/node/bin/node ]; then

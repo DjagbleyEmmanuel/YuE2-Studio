@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cancelDjSeparation, djEngineReady, installDjSeparationEngine, readDjNativeStems, readDjSeparationStatus, startDjSeparation, type DjSeparationStatus } from './djSeparation';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('DJ native stem separation', () => {
+  it('reports engine-specific readiness without confusing the selected engine with the other', () => {
+    const status = {
+      ready: false, engine: 'roformer', settings: { runtime: 'auto', stems: ['vocals', 'instrumental'] },
+      run: null, engines: { htdemucs: { ready: true }, roformer: { ready: false } },
+    } as DjSeparationStatus;
+    expect(djEngineReady(status, 'htdemucs')).toBe(true);
+    expect(djEngineReady(status, 'roformer')).toBe(false);
+    expect(djEngineReady(null, 'roformer')).toBe(false);
+  });
+
+  it('one-click installs the chosen native engine using the existing backend route', async () => {
+    const requests: Array<{ url: string; options?: RequestInit }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      requests.push({ url, options });
+      return new Response(JSON.stringify({ started: true }), { status: 200 });
+    }));
+    await installDjSeparationEngine('roformer');
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('/v1/separation/runtime/install');
+    expect(requests[0].options?.method).toBe('POST');
+    expect(JSON.parse(requests[0].options?.body as string)).toEqual({ asset_id: 'roformer' });
+  });
+
+  it('uses the latest completed run instead of leftover audio from older separations', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      stems: ['vocals', 'drums', 'bass', 'instrumental'],
+      run: { song_id: 'song-a', done: true, stems: ['vocals', 'instrumental'] },
+    }), { status: 200 })));
+    expect(await readDjNativeStems('song-a')).toEqual(['vocals', 'instrumental']);
+  });
+
+  it('avoids mixing stems left by different engines after restart', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      stems: ['vocals', 'drums', 'bass', 'instrumental'], run: null,
+    })));
+    expect(await readDjNativeStems('song-a')).toEqual([]);
+  });
+
+  it.each(['queued', 'separating'])('reads a run that reports the %s stage', async stage => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      ready: true, engine: 'htdemucs', settings: { runtime: 'auto', stems: [] },
+      run: { song_id: 'song-a', started_ms: 1, stage, done: false, error: null, code: null, stems: [] },
+    })));
+    expect((await readDjSeparationStatus()).run?.stage).toBe(stage);
+  });
+
+  it('refuses a running separation that names no stage', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      ready: true, engine: 'htdemucs', settings: { runtime: 'auto', stems: [] },
+      run: { song_id: 'song-a', started_ms: 1, done: false, error: null, stems: [] },
+    })));
+    await expect(readDjSeparationStatus()).rejects.toThrow('valid stage');
+  });
+
+  it('cancels a separation with DELETE on the stems route', async () => {
+    const fetcher = vi.fn(async (_url: string, _options?: RequestInit) => Response.json({ cancelled: true }));
+    vi.stubGlobal('fetch', fetcher);
+    await cancelDjSeparation('song/a');
+    expect(fetcher.mock.calls[0][0]).toBe('/v1/library/songs/song%2Fa/stems');
+    expect(fetcher.mock.calls[0][1]?.method).toBe('DELETE');
+  });
+
+  it('names the server code when there is nothing to cancel', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'this song is not being separated', code: 'no_separation_running' }, { status: 409 })));
+    await expect(cancelDjSeparation('song-a')).rejects.toThrow('[no_separation_running] this song is not being separated');
+  });
+
+  it('chooses the engine for one separation without changing the saved settings', async () => {
+    const fetcher = vi.fn(async (_url: string, _options?: RequestInit) => Response.json({ started: true }));
+    vi.stubGlobal('fetch', fetcher);
+    await startDjSeparation('song-a', 'roformer');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, options] = fetcher.mock.calls[0];
+    expect(url).toBe('/v1/library/songs/song-a/stems');
+    expect(options?.method).toBe('POST');
+    expect(JSON.parse(String(options?.body))).toEqual({ engine: 'roformer' });
+  });
+});

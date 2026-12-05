@@ -1,13 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { karaokeStatusChanged, useSystemResources } from '../services/studioQueries';
-import { AlertTriangle, BookOpen, Check, CheckSquare, ChevronDown, Clock, ChevronLeft, ChevronRight, Cpu, Download, FolderInput, FolderOpen, FolderOutput, Headphones, Library, Loader2, Mic2, MoreHorizontal, Music, Play, Plus, RotateCcw, Search, Square, Trash2, UploadCloud, Wand2, X } from 'lucide-react';
+import { PRIMARY_BUTTON, PrimaryButton, SECONDARY_BUTTON, SecondaryButton } from './kit/Buttons';
+import { CatalogSearch } from './kit/Catalog';
+import { Disclosure } from './kit/Disclosure';
+import { FIELD_CONTROL, FieldHint } from './kit/FieldLabel';
+import { Hint } from './kit/Hint';
+import { ErrorNote } from './kit/ErrorNote';
+import { Notice } from './kit/Notice';
+import { Skeleton } from './kit/Skeleton';
+import { failureStrings } from '../i18n/failures';
+import { trainingPanelStrings } from '../i18n/training';
+import { karaokeStatusChanged, playlistsChanged, useSystemResources } from '../services/studioQueries';
+import { AlertTriangle, BookOpen, Check, ChevronDown, Clock, ChevronLeft, ChevronRight, Cpu, Download, FolderInput, FolderOutput, Headphones, Library, Loader2, Mic, Mic2, MoreHorizontal, Play, Plus, RotateCcw, Square, Trash2, Wand2, X } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
+import { trainingAssetLabel } from '../i18n/trainingAssets';
 import { poll } from '../services/poll';
-import { AUDIO_ACCEPT } from '../services/audioFiles';
 import { karaokeReason } from '../services/karaoke';
 import { ConfirmDialog } from './ConfirmDialog';
-import { StemPlayer } from './StemPlayer';
+import { ManualRuntimeArchive } from './ManualDownloads';
+import { StemPlayer } from './kit/StemPlayer';
 import { TrainingGuide } from './TrainingGuide';
+import { DropZone, LibraryPicker } from './TrainingSources';
+import { Select } from './kit/Select';
+import { SoundSource, type SoundPick } from './kit/SoundSource';
+import { libraryTrackFile } from '../services/libraryFile';
+import { soundSourceStrings } from '../i18n/soundSource';
+import { RvcCodedNote } from './RvcCodedNote';
+import { voiceReplaceStrings } from '../i18n/voiceReplace';
+import { HotStepSa3Training, sa3TrainingText } from './HotStepSa3Training';
 import {
   Dataset,
   DatasetItem,
@@ -24,6 +43,7 @@ import {
   cancelPrepare,
   cancelRun,
   continueRun,
+  cancelListenPack,
   cancelTrainingPack,
   clock,
   createDataset,
@@ -32,14 +52,16 @@ import {
   deleteRun,
   describeItem,
   fetchTraining,
-  gigabytes,
+  downloadSize,
   importDataset,
   installCheckpoint,
+  listenCheckpoints,
+  installRvcBurnVoice,
+  installTrainingBase,
+  cancelTrainingBase,
   installListenPack,
   installTrainingPack,
   nameFromPicked,
-  pickedFromDrop,
-  pickedFromInput,
   prepareDataset,
   revealDataset,
   setTrainAfter,
@@ -49,7 +71,6 @@ import {
   takeAsIs,
   updateDataset,
   updateItem,
-  usable,
 } from '../services/training';
 
 /**
@@ -60,18 +81,16 @@ import {
 
 const CARD = 'rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-white/10 dark:bg-white/3';
 const CONTROL =
-  'w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-hidden focus:border-pink-500 disabled:opacity-50 dark:border-white/10 dark:bg-black/30 dark:text-white';
+  FIELD_CONTROL;
 const OUTLINE =
   'inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:text-zinc-200';
-const PRIMARY =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-linear-to-r from-orange-500 to-pink-600 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50';
 const LABEL = 'text-[11px] font-bold uppercase tracking-wide text-zinc-500';
 
 const HINT = 'mt-1 text-[11px] leading-4 text-zinc-500';
 
 /** A number typed freely: the text is kept as typed, a value inside the bounds
  * is taken at once, and leaving the field brings it inside them. */
-const NumberField: React.FC<{ label: string; value: number; onChange: (value: number) => void; min?: number; max?: number; step?: number; integer?: boolean; disabled?: boolean; hint?: string }> = ({ label, value, onChange, min, max, step, integer, disabled, hint }) => {
+const NumberField: React.FC<{ label: string; value: number; onChange: (value: number) => void; min?: number; max?: number; step?: number; integer?: boolean; disabled?: boolean; hint?: string; hintMore?: string }> = ({ label, value, onChange, min, max, step, integer, disabled, hint, hintMore }) => {
   const [text, setText] = useState(String(value));
   useEffect(() => {
     setText(current => (Number(current) === value && current.trim() !== '' ? current : String(value)));
@@ -89,7 +108,7 @@ const NumberField: React.FC<{ label: string; value: number; onChange: (value: nu
   };
   return (
     <label className="block">
-      <span className={LABEL}>{label}</span>
+      <span className={LABEL}>{label}{hintMore && <>{' '}<Hint text={hintMore} /></>}</span>
       <input
         type="number"
         value={text}
@@ -110,18 +129,16 @@ const NumberField: React.FC<{ label: string; value: number; onChange: (value: nu
   );
 };
 
-const Choice = <T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) => (
+const Choice = <T extends string>({ label, value, options, onChange, hintMore }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; hintMore?: string }) => (
   <label className="block">
-    <span className={LABEL}>{label}</span>
-    <select value={value} onChange={event => onChange(event.target.value as T)} className={`${CONTROL} mt-1`}>
-      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>
+    <span className={LABEL}>{label}{hintMore && <>{' '}<Hint text={hintMore} /></>}</span>
+    <Select<T> label={label} value={value} onChange={onChange} className="mt-1" inputClassName={CONTROL} options={options} />
   </label>
 );
 
 /** Every setting of a run, as the engine lists them, starting from its recipe. */
 const RecipeForm: React.FC<{ recipe: Recipe; defaults: Recipe; fields: RecipeField[]; onChange: (recipe: Recipe) => void; only?: string[]; except?: string[] }> = ({ recipe, defaults, fields, onChange, only, except }) => {
-  const { tt } = useStrings();
+  const { t, tt } = useStrings();
   const holds = (condition?: FieldCondition) => condition !== undefined && condition.values.includes(String(recipe[condition.field]));
   const groups: string[] = [];
   for (const field of fields) {
@@ -147,6 +164,7 @@ const RecipeForm: React.FC<{ recipe: Recipe; defaults: Recipe; fields: RecipeFie
         <React.Fragment key={field.key}>
           <Choice
             label={label}
+            hintMore={field.key === 'preset' ? t('trainingHint_presetMore') : undefined}
             value={String(value)}
             options={(field.choices ?? []).map(choice => ({ value: choice, label: tt(`trainingChoice_${choice}`) }))}
             onChange={next => onChange({ ...recipe, [field.key]: next })}
@@ -165,6 +183,7 @@ const RecipeForm: React.FC<{ recipe: Recipe; defaults: Recipe; fields: RecipeFie
         integer={field.kind === 'integer'}
         disabled={off}
         hint={hint}
+        hintMore={field.key === 'target_kl' ? t('trainingHint_target_klMore') : undefined}
         onChange={next => onChange({ ...recipe, [field.key]: next })}
       />
     );
@@ -190,17 +209,18 @@ const RecipeForm: React.FC<{ recipe: Recipe; defaults: Recipe; fields: RecipeFie
 };
 
 function useStrings() {
-  const { t, songCount } = useI18n();
+  const { t, songCount, language } = useI18n();
   const tt = t as unknown as (key: string) => string;
   const songs = songCount;
-  return { t, tt, songs };
+  return { t, tt, songs, language };
 }
 
 const errorText = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 /** The pack: what it holds, the requirements, and its download. */
 const PackCard: React.FC<{ state: TrainingState; onError: (message: string) => void; onChanged: () => void }> = ({ state, onError, onChanged }) => {
-  const { t } = useStrings();
+  const { t, language } = useStrings();
+  const words = trainingPanelStrings[language];
   const total = state.pack.reduce((sum, file) => sum + file.bytes, 0);
   const missing = state.pack.filter(file => !file.installed).reduce((sum, file) => sum + file.bytes, 0);
   const download = state.download && !state.download.done ? state.download : null;
@@ -208,17 +228,23 @@ const PackCard: React.FC<{ state: TrainingState; onError: (message: string) => v
   return (
     <section className={CARD}>
       <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white"><Download size={16} className="text-pink-500" />{t('trainingSetupTitle')}</p>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{t('trainingSetupNeeds').replace('{size}', gigabytes(total)).replace('{vram}', String(state.min_vram_gb))}</p>
+      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{t('trainingSetupNeeds').replace('{size}', downloadSize(total, language)).replace('{vram}', String(state.min_vram_gb))}{' '}<Hint text={t('trainingSetupNeedsMore')} /></p>
       {!state.card_trains && (
-        <p role="note" className="mt-2 text-sm text-amber-700 dark:text-amber-300">
-          {state.card_needs === 'driver' ? t('trainingNeedsDriver').replace('{driver}', String(state.trainer_driver ?? '')) : t('trainingNeedsNvidia')}
-        </p>
+        <div className="mt-2">
+          {state.card_needs === 'driver' ? (
+            <Notice role={null} text={words.needsDriver.replace('{driver}', String(state.trainer_driver ?? ''))}>
+              <a href="https://www.nvidia.com/Download/index.aspx" target="_blank" rel="noopener noreferrer" className={SECONDARY_BUTTON}>
+                {words.downloadDriver}
+              </a>
+            </Notice>
+          ) : <Notice role={null} text={t(state.card_needs === 'architecture' ? 'trainingNeedsTuring' : 'trainingNeedsNvidia')} />}
+        </div>
       )}
       <ul className="mt-3 space-y-1.5">
         {state.pack.map(file => (
           <li key={file.id} className="flex items-center justify-between gap-3 text-xs text-zinc-700 dark:text-zinc-200">
-            <span className="flex items-center gap-2">{file.installed ? <Check size={13} className="text-emerald-500" /> : <Square size={13} className="text-zinc-400" />}{file.label}</span>
-            <span className="tabular-nums text-zinc-500">{gigabytes(file.bytes)}</span>
+            <span className="flex items-center gap-2">{file.installed ? <Check size={13} className="text-emerald-500" /> : <Square size={13} className="text-zinc-400" />}{trainingAssetLabel(language, file)}</span>
+            <span className="tabular-nums text-zinc-500">{downloadSize(file.bytes, language)}</span>
           </li>
         ))}
       </ul>
@@ -226,22 +252,29 @@ const PackCard: React.FC<{ state: TrainingState; onError: (message: string) => v
         <div className="mt-3">
           <div className="flex items-center justify-between text-xs text-zinc-500">
             <span className="inline-flex items-center gap-1.5"><Loader2 size={13} className="animate-spin text-pink-500" />{percent.toFixed(1)}%</span>
-            <span className="tabular-nums">{gigabytes(download.downloaded_bytes)} / {gigabytes(download.total_bytes)}</span>
+            <span className="tabular-nums">{downloadSize(download.downloaded_bytes, language)} / {downloadSize(download.total_bytes, language)}</span>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
             <div className="h-full bg-linear-to-r from-orange-500 to-pink-600 transition-[width]" style={{ width: `${percent}%` }} />
           </div>
-          <button type="button" onClick={() => void cancelTrainingPack().then(onChanged)} className={`${OUTLINE} mt-3`}><X size={13} />{t('adaptersCancel')}</button>
+          <button type="button" onClick={() => void cancelTrainingPack().then(onChanged).catch(problem => onError(errorText(problem)))} className={`${OUTLINE} mt-3`}><X size={13} />{t('adaptersCancel')}</button>
         </div>
       ) : (
         missing > 0 && state.card_trains && (
-          <button type="button" onClick={() => void installTrainingPack().then(onChanged).catch(problem => onError(errorText(problem)))} className={`${PRIMARY} mt-3`}>
-            <Download size={15} />{t('trainingDownload')} · {gigabytes(missing)}
-          </button>
+          <PrimaryButton type="button" onClick={() => void installTrainingPack().then(onChanged).catch(problem => onError(errorText(problem)))} className="mt-3">
+            <Download size={15} />{t('trainingDownload')} · {downloadSize(missing, language)}
+          </PrimaryButton>
         )
       )}
-      {state.download?.done && state.download.error && state.download.error !== 'cancelled' && (
-        <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{state.download.error}</p>
+      {state.download?.done && state.download.error && (
+        state.download.error === 'cancelled' ? (
+          <div className="mt-3"><Notice tone="info" text={words.downloadCancelled} /></div>
+        ) : (
+          <>
+            <div className="mt-3"><ErrorNote text={failureStrings[language].trainingComponents} detail={state.download.error} /></div>
+            <ManualRuntimeArchive archive={state.download.manual_archive} retryLabel={t('trainingDownload')} />
+          </>
+        )
       )}
     </section>
   );
@@ -249,22 +282,21 @@ const PackCard: React.FC<{ state: TrainingState; onError: (message: string) => v
 
 /** The optional listening pack: songs described by ear instead of by hand. */
 const ListenCard: React.FC<{ state: TrainingState; onError: (message: string) => void; onChanged: () => void }> = ({ state, onError, onChanged }) => {
-  const { t } = useStrings();
+  const { t, language } = useStrings();
   const listen = state.listen;
   if (!listen || listen.ready) return null;
-  const total = listen.pack.reduce((sum, file) => sum + file.bytes, 0);
   const missing = listen.pack.filter(file => !file.installed).reduce((sum, file) => sum + file.bytes, 0);
   const download = listen.download && !listen.download.done ? listen.download : null;
   const percent = download ? Math.min(100, (100 * download.downloaded_bytes) / Math.max(1, download.total_bytes)) : 0;
   return (
     <section className={CARD}>
       <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white"><Headphones size={16} className="text-pink-500" />{t('trainingListenTitle')}</p>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{t('trainingListenIntro').replace('{size}', gigabytes(total))}</p>
+      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">{t('trainingListenIntro').replace('{size}', downloadSize(missing, language))}</p>
       <ul className="mt-3 space-y-1.5">
         {listen.pack.map(file => (
           <li key={file.id} className="flex items-center justify-between gap-3 text-xs text-zinc-700 dark:text-zinc-200">
-            <span className="flex items-center gap-2">{file.installed ? <Check size={13} className="text-emerald-500" /> : <Square size={13} className="text-zinc-400" />}{file.label}</span>
-            <span className="tabular-nums text-zinc-500">{gigabytes(file.bytes)}</span>
+            <span className="flex items-center gap-2">{file.installed ? <Check size={13} className="text-emerald-500" /> : <Square size={13} className="text-zinc-400" />}{trainingAssetLabel(language, file)}</span>
+            <span className="tabular-nums text-zinc-500">{downloadSize(file.bytes, language)}</span>
           </li>
         ))}
       </ul>
@@ -272,74 +304,25 @@ const ListenCard: React.FC<{ state: TrainingState; onError: (message: string) =>
         <div className="mt-3">
           <div className="flex items-center justify-between text-xs text-zinc-500">
             <span className="inline-flex items-center gap-1.5"><Loader2 size={13} className="animate-spin text-pink-500" />{percent.toFixed(1)}%</span>
-            <span className="tabular-nums">{gigabytes(download.downloaded_bytes)} / {gigabytes(download.total_bytes)}</span>
+            <span className="tabular-nums">{downloadSize(download.downloaded_bytes, language)} / {downloadSize(download.total_bytes, language)}</span>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
             <div className="h-full bg-linear-to-r from-orange-500 to-pink-600 transition-[width]" style={{ width: `${percent}%` }} />
           </div>
-          <button type="button" onClick={() => void cancelTrainingPack().then(onChanged)} className={`${OUTLINE} mt-3`}><X size={13} />{t('adaptersCancel')}</button>
+          <button type="button" onClick={() => void cancelListenPack().then(onChanged).catch(problem => onError(errorText(problem)))} className={`${OUTLINE} mt-3`}><X size={13} />{t('adaptersCancel')}</button>
         </div>
       ) : (
         <button type="button" onClick={() => void installListenPack().then(onChanged).catch(problem => onError(errorText(problem)))} className={`${OUTLINE} mt-3`}>
-          <Download size={14} />{t('trainingDownload')} · {gigabytes(missing)}
+          <Download size={14} />{t('trainingDownload')} · {downloadSize(missing, language)}
         </button>
       )}
       {listen.download?.done && listen.download.error && listen.download.error !== 'cancelled' && (
-        <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{listen.download.error}</p>
+        <>
+          <div className="mt-3"><ErrorNote text={failureStrings[language].listenModel} detail={listen.download.error} /></div>
+          <ManualRuntimeArchive archive={listen.download.manual_archive} retryLabel={t('trainingDownload')} />
+        </>
       )}
     </section>
-  );
-};
-
-/** Library songs with audio, searchable, several picked at once. */
-const LibraryPicker: React.FC<{ exclude: string[]; onAdd: (ids: string[]) => void; onClose: () => void }> = ({ exclude, onAdd, onClose }) => {
-  const { t } = useStrings();
-  const [library, setLibrary] = useState<{ id: string; title: string; caption: string }[]>([]);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  useEffect(() => {
-    void fetch('/v1/library/songs')
-      .then(async response => {
-        if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-        return response.json() as Promise<{ id: string; title: string; caption: string; audio_path?: string | null }[]>;
-      })
-      .then(list => setLibrary(list.filter(song => song.audio_path)))
-      .catch((error: unknown) => setFailed(error instanceof Error ? error.message : String(error)));
-  }, []);
-  const needle = query.trim().toLowerCase();
-  const songs = library.filter(song => !exclude.includes(song.id));
-  const visible = needle ? songs.filter(song => song.title.toLowerCase().includes(needle) || song.caption.toLowerCase().includes(needle)) : songs;
-  return (
-    <div className="mt-3 rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-      <div className="relative">
-        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t('trainingSearchLibrary')} aria-label={t('trainingSearchLibrary')} className={`${CONTROL} pl-9`} />
-      </div>
-      {failed && <p className="mt-2 text-xs text-red-500">{t('trainingLibraryFailed')} {failed}</p>}
-      <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-zinc-200 dark:border-white/10">
-        {visible.map(song => {
-          const on = picked.includes(song.id);
-          return (
-            <button
-              key={song.id}
-              type="button"
-              role="checkbox"
-              aria-checked={on}
-              onClick={() => setPicked(current => (on ? current.filter(id => id !== song.id) : [...current, song.id]))}
-              className={`flex w-full items-center gap-2 border-b border-zinc-100 px-3 py-1.5 text-left text-sm last:border-b-0 dark:border-white/5 ${on ? 'bg-pink-500/10' : 'hover:bg-zinc-100 dark:hover:bg-white/5'}`}
-            >
-              {on ? <CheckSquare size={14} className="shrink-0 text-pink-500" /> : <Square size={14} className="shrink-0 text-zinc-400" />}
-              <span className="min-w-0 flex-1 truncate text-zinc-800 dark:text-zinc-200">{song.title}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-2 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={OUTLINE}>{t('adaptersCancel')}</button>
-        <button type="button" onClick={() => onAdd(picked)} disabled={picked.length === 0} className={OUTLINE}><Plus size={13} />{t('trainingAddSelected')}{picked.length ? ` · ${picked.length}` : ''}</button>
-      </div>
-    </div>
   );
 };
 
@@ -386,45 +369,6 @@ const StateIcon: React.FC<{ state: SongState }> = ({ state }) => {
   if (state.kind === 'queued') return <Clock size={14} className="shrink-0 text-zinc-400" />;
   if (state.kind === 'ready') return <Check size={14} className="shrink-0 text-emerald-500" />;
   return <AlertTriangle size={14} className="shrink-0 text-amber-500" />;
-};
-
-/** A place to drop a folder of songs or single files, or click to choose them. */
-const DropZone: React.FC<{ onPicked: (files: PickedFile[]) => void; disabled?: boolean; large?: boolean; title: string; hint?: string }> = ({ onPicked, disabled, large, title, hint }) => {
-  const { t } = useStrings();
-  const [over, setOver] = useState(false);
-  const folderInput = useRef<HTMLInputElement | null>(null);
-  const fileInput = useRef<HTMLInputElement | null>(null);
-  useEffect(() => {
-    folderInput.current?.setAttribute('webkitdirectory', '');
-  }, []);
-  const take = (files: PickedFile[]) => {
-    const kept = usable(files);
-    if (kept.length > 0) onPicked(kept);
-  };
-  return (
-    <div
-      onDragOver={event => { event.preventDefault(); if (!disabled) setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={event => {
-        event.preventDefault();
-        setOver(false);
-        if (!disabled) void pickedFromDrop(event.dataTransfer.items).then(take);
-      }}
-      className={`rounded-2xl border-2 border-dashed text-center transition-colors ${large ? 'px-6 py-14' : 'px-4 py-4'} ${over ? 'border-pink-500 bg-pink-500/5' : 'border-zinc-300 dark:border-white/15'} ${disabled ? 'pointer-events-none opacity-50' : ''}`}
-    >
-      {large && <UploadCloud size={36} className="mx-auto mb-3 text-pink-500" />}
-      <p className={`${large ? 'text-base font-semibold text-zinc-900 dark:text-white' : 'flex items-center justify-center gap-2 text-sm text-zinc-600 dark:text-zinc-300'}`}>
-        {!large && <UploadCloud size={15} className="text-pink-500" />}{title}
-      </p>
-      {hint && <p className="mx-auto mt-1 max-w-xl text-xs text-zinc-500">{hint}</p>}
-      <div className={`${large ? 'mt-4' : 'mt-2'} flex flex-wrap justify-center gap-2`}>
-        <button type="button" onClick={() => folderInput.current?.click()} className={OUTLINE}><FolderOpen size={13} />{t('trainingDropFolder')}</button>
-        <button type="button" onClick={() => fileInput.current?.click()} className={OUTLINE}><Music size={13} />{t('trainingDropFiles')}</button>
-      </div>
-      <input ref={folderInput} type="file" multiple className="hidden" onChange={event => { take(pickedFromInput(event.target.files)); event.target.value = ''; }} />
-      <input ref={fileInput} type="file" multiple accept={`${AUDIO_ACCEPT},.txt,.lrc,.cue`} className="hidden" onChange={event => { take(pickedFromInput(event.target.files)); event.target.value = ''; }} />
-    </div>
-  );
 };
 
 /** A small menu behind a "more" button. */
@@ -513,7 +457,10 @@ const SongEditor: React.FC<{
       </div>
       <label className="block">
         <span className="flex items-center justify-between gap-2">
-          <span className={LABEL}>{styleKind === 'caption' ? t('trainingCaption') : t('trainingStyle')}</span>
+          <span className={LABEL}>
+            {styleKind === 'caption' ? t('trainingCaption') : t('trainingStyle')}
+            {styleKind === 'caption' && <>{' '}<Hint text={t('trainingCaptionHintMore')} /></>}
+          </span>
           {listenReady ? (
             <button type="button" onClick={() => onPrepare({ items: [item.id], lyrics: 'none', style: 'all' })} disabled={jobBusy} title={jobBusy ? t('trainingRedoBusy') : undefined} className={redo}><Headphones size={12} />{t('trainingListenAgain')}</button>
           ) : styleKind === 'caption' ? (
@@ -543,6 +490,8 @@ const SongEditor: React.FC<{
   );
 };
 
+const DATASET_PAGE_SIZE = 25;
+
 /** Step one: the songs, prepared by themselves as soon as they arrive. */
 const SongsStep: React.FC<{
   state: TrainingState;
@@ -554,19 +503,56 @@ const SongsStep: React.FC<{
   onPrepare: (request: PrepareRequest) => void;
   onNext: () => void;
   onTrainAfter: (on: boolean) => void;
+  canTrainAfter: boolean;
   onChanged: (dataset: Dataset) => void;
   onRefresh: () => void;
   onError: (message: string) => void;
-}> = ({ state, dataset, job, adding, onAdd, onAddLibrary, onPrepare, onNext, onTrainAfter, onChanged, onRefresh, onError }) => {
+}> = ({ state, dataset, job, adding, onAdd, onAddLibrary, onPrepare, onNext, onTrainAfter, canTrainAfter, onChanged, onRefresh, onError }) => {
   const { t, tt, songs } = useStrings();
   const [open, setOpen] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [query, setQuery] = useState('');
+  const searchContainer = useRef<HTMLDivElement>(null);
+  const { language } = useI18n();
+  const words = trainingPanelStrings[language];
+  const searchTerm = query.trim().toLocaleLowerCase(language);
+  const rows = dataset.items.map(item => ({ item, status: songState(item, job, dataset.id, tt) }));
+  const matchingRows = searchTerm ? rows.filter(({ item }) =>
+    [item.title, item.lyrics, item.style].some(text => text.toLocaleLowerCase(language).includes(searchTerm))
+  ) : rows;
+  const pages = Math.max(1, Math.ceil(matchingRows.length / DATASET_PAGE_SIZE));
+  const currentPage = Math.min(page, pages - 1);
+  const offset = currentPage * DATASET_PAGE_SIZE;
+  const last = Math.min(offset + DATASET_PAGE_SIZE, matchingRows.length);
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [page, currentPage]);
+  const changePage = (next: number) => {
+    setOpen(null);
+    setPage(next);
+  };
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    changePage(0);
+  };
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f') return;
+      const input = searchContainer.current?.querySelector<HTMLInputElement>('input[type="search"]');
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
   const [picking, setPicking] = useState(false);
+  const [recordingMic, setRecordingMic] = useState(false);
   const [describing, setDescribing] = useState<string[]>([]);
   const mine = job && job.dataset === dataset.id ? job : null;
   const jobBusy = Boolean(job && !job.finished) || Boolean(state.active);
   const listenReady = Boolean(state.listen?.ready);
-  const states = dataset.items.map(item => songState(item, job, dataset.id, tt));
-  const ready = states.filter(entry => entry.kind === 'ready').length;
+  const ready = rows.filter(({ status }) => status.kind === 'ready').length;
   const total = dataset.items.reduce((sum, item) => sum + item.seconds, 0);
   const exclude = dataset.items.map(item => item.source.replace(/^song:/, ''));
   const working = Boolean(mine && !mine.finished);
@@ -585,11 +571,20 @@ const SongsStep: React.FC<{
     }
   };
 
-  if (dataset.items.length === 0 && !adding) {
+  if (dataset.items.length === 0 && !adding && !query) {
     return (
       <div className="space-y-3">
-        <DropZone large onPicked={onAdd} title={t('trainingDropTitle')} hint={t('trainingDropHint')} />
-        <div className="flex justify-center"><button type="button" onClick={() => setPicking(value => !value)} className={OUTLINE}><Library size={13} />{t('trainingAddLibrary')}</button></div>
+        <TrainingDropZone onPicked={onAdd}>
+          <button type="button" onClick={() => setPicking(value => !value)} aria-expanded={picking} className={OUTLINE}><Library size={13} />{t('trainingAddLibrary')}</button>
+          <button type="button" onClick={() => setRecordingMic(value => !value)} aria-expanded={recordingMic} className={OUTLINE}><Mic size={13} />{t('trainingRecordMic')}</button>
+        </TrainingDropZone>
+        {recordingMic && (
+          <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
+            <SoundSource place="training-mic" label={t('trainingRecordMic')} sources={['mic']} need={{ min: 3, good: 30, max: 600 }} value={null}
+              titleFor={() => `${soundSourceStrings[language].recordingTitle} · ${new Date().toLocaleString(language, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+              onChange={pick => { if (pick) onAddLibrary([pick.songId]); }} />
+          </div>
+        )}
         {picking && <LibraryPicker exclude={exclude} onAdd={ids => { setPicking(false); onAddLibrary(ids); }} onClose={() => setPicking(false)} />}
       </div>
     );
@@ -599,8 +594,8 @@ const SongsStep: React.FC<{
     <div className="space-y-3">
       {!listenReady && <ListenCard state={state} onError={onError} onChanged={onRefresh} />}
       {mine?.notices.filter(notice => notice !== 'listen_missing').map(notice => (
-        <div key={notice} className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
-          <p className="min-w-0 flex-1 text-xs text-amber-700 dark:text-amber-300">{tt(`trainingNotice_${notice}`)}</p>
+        <Notice key={notice} text={tt(`trainingNotice_${notice}`)}>
+          <div className="flex flex-wrap items-center gap-2">
           {notice === 'separator_on_cpu' && (
             <button type="button" onClick={() => void separateOnCard().catch(problem => onError(errorText(problem)))} className={OUTLINE}>
               <Cpu size={13} />{t('trainingSeparateOnCard')}
@@ -621,7 +616,8 @@ const SongsStep: React.FC<{
               <Mic2 size={13} />{t('trainingEnableRecogniser')}
             </button>
           )}
-        </div>
+          </div>
+        </Notice>
       ))}
 
       <section className={CARD}>
@@ -645,6 +641,8 @@ const SongsStep: React.FC<{
           <MoreMenu
             items={[
               { label: t('trainingAddLibrary'), icon: <Library size={14} />, onClick: () => setPicking(true), disabled: Boolean(adding) },
+              { label: t('trainingRecordMic'), icon: <Mic size={14} />, onClick: () => setRecordingMic(true), disabled: Boolean(adding) },
+              { label: t('trainingFillWithoutAsr'), icon: <Wand2 size={14} />, onClick: () => onPrepare({ lyrics: 'missing', style: 'missing', skip_asr: true }), disabled: jobBusy },
               { label: t('trainingAutofillAll'), icon: <Mic2 size={14} />, onClick: () => onPrepare({ lyrics: 'all', style: 'missing' }), disabled: jobBusy },
               ...(listenReady ? [{ label: t('trainingListenAll'), icon: <Headphones size={14} />, onClick: () => onPrepare({ lyrics: 'missing', style: 'all' }), disabled: jobBusy }] : []),
               ...(state.item_style === 'caption' && !listenReady ? [{ label: t('trainingDescribeAll'), icon: <Wand2 size={14} />, onClick: () => void describe(dataset.items.map(item => item.id)), disabled: describing.length > 0 }] : []),
@@ -660,21 +658,40 @@ const SongsStep: React.FC<{
           </div>
         )}
         {picking && <LibraryPicker exclude={exclude} onAdd={ids => { setPicking(false); onAddLibrary(ids); }} onClose={() => setPicking(false)} />}
+        {recordingMic && (
+          <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
+            <SoundSource place="training-mic" label={t('trainingRecordMic')} sources={['mic']} need={{ min: 3, good: 30, max: 600 }} value={null}
+              titleFor={() => `${soundSourceStrings[language].recordingTitle} · ${new Date().toLocaleString(language, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+              onChange={pick => { if (pick) onAddLibrary([pick.songId]); }} />
+          </div>
+        )}
 
+        <div ref={searchContainer} className="mt-3 flex items-center gap-2 [&_input::-webkit-search-cancel-button]:hidden">
+          <CatalogSearch value={query} onChange={changeQuery} label={words.searchRecordings} />
+          {query && (
+            <button type="button" className={OUTLINE} aria-label={words.clearSearch} title={words.clearSearch} onClick={() => {
+              searchContainer.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+              changeQuery('');
+            }}><X size={14} /></button>
+          )}
+        </div>
+        {searchTerm && matchingRows.length === 0 && (
+          <p role="status" className="mt-3 text-sm text-zinc-500">{words.noSearchResults}</p>
+        )}
         <div className="mt-3 divide-y divide-zinc-200 dark:divide-white/10">
-          {dataset.items.map((item, index) => {
+          {matchingRows.slice(offset, last).map(({ item, status }) => {
             const expanded = open === item.id;
             return (
               <div key={item.id}>
                 <div className="flex items-center gap-3 py-2">
                   <button type="button" onClick={() => setOpen(expanded ? null : item.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={expanded}>
                     <ChevronDown size={14} className={`shrink-0 text-zinc-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-                    <StateIcon state={states[index]} />
+                    <StateIcon state={status} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-zinc-900 dark:text-zinc-100">{item.title}</span>
                       {!expanded && (
-                        <span className={`block truncate text-[11px] ${states[index].kind === 'ready' ? 'text-zinc-500' : states[index].kind === 'working' ? 'text-pink-600 dark:text-pink-300' : states[index].kind === 'queued' ? 'text-zinc-500' : 'text-amber-600 dark:text-amber-300'}`}>
-                          {states[index].kind === 'ready' ? `${item.instrumental ? `${t('trainingInstrumental')} · ` : ''}${item.style}` : states[index].text}
+                        <span className={`block truncate text-[11px] ${status.kind === 'ready' ? 'text-zinc-500' : status.kind === 'working' ? 'text-pink-600 dark:text-pink-300' : status.kind === 'queued' ? 'text-zinc-500' : 'text-amber-600 dark:text-amber-300'}`}>
+                          {status.kind === 'ready' ? `${item.instrumental ? `${t('trainingInstrumental')} · ` : ''}${item.style}` : status.text}
                         </span>
                       )}
                     </span>
@@ -682,7 +699,7 @@ const SongsStep: React.FC<{
                   <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">{clock(item.seconds)}</span>
                   <button
                     type="button"
-                    disabled={states[index].kind === 'working'}
+                    disabled={status.kind === 'working'}
                     onClick={() => void deleteItem(dataset.id, item.id).then(onChanged).catch(problem => onError(errorText(problem)))}
                     className="shrink-0 p-1 text-zinc-400 hover:text-rose-500 disabled:opacity-40"
                     title={t('trainingDelete')}
@@ -695,7 +712,7 @@ const SongsStep: React.FC<{
                     datasetId={dataset.id}
                     item={item}
                     styleKind={state.item_style}
-                    state={states[index]}
+                    state={status}
                     listenReady={listenReady}
                     jobBusy={jobBusy}
                     describing={describing.includes(item.id)}
@@ -709,6 +726,13 @@ const SongsStep: React.FC<{
             );
           })}
         </div>
+        {pages > 1 && <nav aria-label={t('trainingDatasets')} className="mt-3 flex items-center justify-between gap-3">
+          <button type="button" className={OUTLINE} aria-label={t('trainingPreviousPage')} disabled={currentPage === 0}
+            onClick={() => changePage(currentPage - 1)}><ChevronLeft size={15} /></button>
+          <span className="text-xs tabular-nums text-zinc-500" aria-live="polite">{offset + 1}–{last} / {matchingRows.length}</span>
+          <button type="button" className={OUTLINE} aria-label={t('trainingNextPage')} disabled={currentPage + 1 >= pages}
+            onClick={() => changePage(currentPage + 1)}><ChevronRight size={15} /></button>
+        </nav>}
         <div className="mt-3">
           <DropZone onPicked={onAdd} disabled={Boolean(adding)} title={t('trainingDropMore')} />
         </div>
@@ -717,11 +741,11 @@ const SongsStep: React.FC<{
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-zinc-200 bg-white/90 p-3 backdrop-blur-sm dark:border-white/10 dark:bg-zinc-950/90">
         {working && (
           <label className="mr-auto flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200">
-            <input type="checkbox" checked={Boolean(mine?.train_after)} disabled={!state.pack_ready} onChange={event => onTrainAfter(event.target.checked)} className="accent-pink-500" />
-            {state.pack_ready ? t('trainingTrainWhenReady') : t('trainingTrainWhenReadyNeedsPack')}
+            <input type="checkbox" checked={Boolean(mine?.train_after)} disabled={!canTrainAfter} onChange={event => onTrainAfter(event.target.checked)} className="accent-pink-500" />
+            {canTrainAfter ? t('trainingTrainWhenReady') : t('trainingTrainWhenReadyNeedsPack')}
           </label>
         )}
-        <button type="button" onClick={onNext} className={PRIMARY}>{t('trainingNextTrain')}<ChevronRight size={15} /></button>
+        <PrimaryButton type="button" onClick={onNext}>{t('trainingNextTrain')}<ChevronRight size={15} /></PrimaryButton>
       </div>
 
     </div>
@@ -729,11 +753,19 @@ const SongsStep: React.FC<{
 };
 
 /** Step two: what will be trained, checked, and the button that starts it. */
-const TrainStep: React.FC<{ state: TrainingState; dataset: Dataset; job: PrepareStatus | null; onBack: () => void; onStarted: () => void; onChanged: (dataset: Dataset) => void; onRefresh: () => void; onError: (message: string) => void }> = ({ state, dataset, job, onBack, onStarted, onChanged, onRefresh, onError }) => {
-  const { t, songs } = useStrings();
+const TrainStep: React.FC<{ state: TrainingState; recipe: Recipe; setRecipe: (recipe: Recipe) => void; baseId: string; setBaseId: (id: string) => void; dataset: Dataset; job: PrepareStatus | null; onBack: () => void; onStarted: () => void; onChanged: (dataset: Dataset) => void; onRefresh: () => void; onError: (message: string) => void; ownModelFile: string | null }> = ({ state, recipe, setRecipe, baseId, setBaseId, dataset, job, onBack, onStarted, onChanged, onRefresh, onError, ownModelFile }) => {
+  const { t, tt, songs } = useStrings();
   const [advanced, setAdvanced] = useState(false);
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [starting, setStarting] = useState(false);
+  const { language } = useI18n();
+  const words = trainingPanelStrings[language];
+  const [trainingEngine, setTrainingEngine] = useState<'yue2' | 'sa3' | 'heartmula'>('yue2');
+  const [installingBase, setInstallingBase] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
+  const base = state.training_bases?.find(option => option.id === baseId);
+  const alternateBase = Boolean(base && base.id !== 'stock');
+  const baseDownload = state.training_base_download;
+  const trainers = state.trainers ?? [];
   const unsung = dataset.items.filter(item => item.lyrics_state === 'wanted').length;
   const unlaid = dataset.items.filter(item => item.lyrics_state === 'found').length;
   const unstyled = dataset.items.filter(item => item.style_state === 'wanted').length;
@@ -744,12 +776,35 @@ const TrainStep: React.FC<{ state: TrainingState; dataset: Dataset; job: Prepare
   const preparing = Boolean(job && !job.finished);
   const blocker = !dataset.items.length ? t('trainingNeedSongs') : lyricsProblem ? lyricsProblem : preparing ? t('trainingWaitPrepare') : state.active ? t('trainingBusy') : null;
   // only the previous recipe's lyric timing reads separated vocals
-  const chosen = recipe ?? state.recipe_defaults;
-  const packReady = state.pack_ready && (state.separator_ready || String(chosen.preset) !== 'tuned' || chosen.lyric_timing !== true);
+  const selectedPackReady = alternateBase
+    ? base?.installed && state.training_shared_weights_ready && trainers[0]?.installed
+    : state.pack_ready;
+  const packReady = selectedPackReady
+    && (state.separator_ready || String(recipe.preset) !== 'tuned' || recipe.lyric_timing !== true);
+  const revealOwnBase = async () => {
+    setRevealError(null);
+    try {
+      const response = await fetch('/v1/training/own-base/reveal', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+    } catch (problem) {
+      setRevealError(errorText(problem));
+    }
+  };
+  const installBase = async (id: string) => {
+    setInstallingBase(true);
+    try {
+      await installTrainingBase(id);
+      onRefresh();
+    } catch (problem) {
+      onError(errorText(problem));
+    } finally {
+      setInstallingBase(false);
+    }
+  };
   const start = async () => {
     setStarting(true);
     try {
-      await startRun(dataset.id, dataset.name, recipe ?? state.recipe_defaults);
+      await startRun(dataset.id, dataset.name, recipe, undefined, base?.id);
       onStarted();
     } catch (problem) {
       onError(errorText(problem));
@@ -762,7 +817,50 @@ const TrainStep: React.FC<{ state: TrainingState; dataset: Dataset; job: Prepare
   );
   return (
     <div className="space-y-3">
-      {!packReady && <PackCard state={state} onError={onError} onChanged={onRefresh} />}
+      <label className="block max-w-sm">
+        <span className={LABEL}>{(sa3TrainingText[language] ?? sa3TrainingText.en)[0]}</span>
+        <Select<string> label={(sa3TrainingText[language] ?? sa3TrainingText.en)[0]} className="mt-1" inputClassName={CONTROL} value={trainingEngine}
+          onChange={engine => setTrainingEngine(engine === 'heartmula' ? 'heartmula' : engine === 'sa3' ? 'sa3' : 'yue2')}
+          options={[{ value: 'yue2', label: 'YuE2' }, { value: 'heartmula', label: 'HeartMuLa 3B · HOT-Step' }, { value: 'sa3', label: 'Stable Audio 3 Medium · HOT-Step' }]} />
+      </label>
+      {trainingEngine !== 'yue2' ? <>
+        <HotStepSa3Training target={trainingEngine} key={dataset.id + trainingEngine} dataset={dataset} busy={Boolean(state.active || preparing)} language={language}
+          labels={{ start: t('trainingStart'), steps: t('trainingSteps'), rank: t('loraRank'), alpha: t('loraAlpha'), learning_rate: t('learningRate'), seed: t('seed') }}
+          card={CARD} control={CONTROL} primary={PRIMARY_BUTTON} onStarted={onStarted} onError={onError} />
+        <button type="button" onClick={onBack} className={OUTLINE}><ChevronLeft size={14} />{t('trainingBackSongs')}</button>
+      </> : <>
+      {(state.training_bases?.length ?? 0) > 1 && <div className={CARD}>
+        <label className="block max-w-sm">
+          <span className={LABEL}>{t('trainingBase')}</span>
+          {ownModelFile && <FieldHint>{tt('trainingOnSetModel').replace('{file}', ownModelFile.split(/[\\/]/).pop()!.replace(/\.gguf$/i, ''))}</FieldHint>}
+          <Select<string> label={t('trainingBase')} className="mt-1" inputClassName={CONTROL} value={baseId}
+            disabled={starting || installingBase || Boolean(baseDownload && !baseDownload.done)}
+            onChange={setBaseId}
+            options={(state.training_bases ?? []).map(option => ({ value: option.id, label: option.label }))} />
+        </label>
+        {alternateBase && base?.note && <p className={HINT}>{base.note}</p>}
+        {state.training_own_base_folder && (
+          <>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-sm text-zinc-700 dark:text-zinc-200">{words.ownBase}</span>
+              <SecondaryButton onClick={() => void revealOwnBase()}>{words.openFolder}</SecondaryButton>
+            </div>
+            {revealError !== null && <div className="mt-2"><ErrorNote compact text={words.revealFailed} detail={revealError} /></div>}
+          </>
+        )}
+        {alternateBase && base && !selectedPackReady && !(baseDownload && !baseDownload.done) &&
+          <button type="button" className={`${OUTLINE} mt-2`}
+            disabled={installingBase || !state.card_trains} onClick={() => void installBase(base.id)}>
+            <Download size={14} />{t('trainingDownload')}{!base.installed && ` · ${downloadSize(base.bytes, language)}`}
+          </button>}
+        {baseDownload && !baseDownload.done && <div className="mt-2 flex items-center gap-2">
+          <progress aria-label={t('trainingBase')} className="w-full" value={baseDownload.downloaded_bytes} max={Math.max(1, baseDownload.total_bytes)} />
+          <button type="button" className={OUTLINE}
+            onClick={() => void cancelTrainingBase().then(onRefresh).catch(problem => onError(errorText(problem)))}>{t('trainingStop')}</button>
+        </div>}
+        {baseDownload?.error && <div className="mt-2"><ErrorNote text={failureStrings[language].trainingBase} detail={baseDownload.error} /></div>}
+      </div>}
+      {!alternateBase && !packReady && <PackCard state={state} onError={onError} onChanged={onRefresh} />}
       <section className={CARD}>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>
@@ -787,36 +885,39 @@ const TrainStep: React.FC<{ state: TrainingState; dataset: Dataset; job: Prepare
             <Check size={13} />{t('trainingTakeAsIs')}
           </button>
         )}
-        <RecipeForm recipe={recipe ?? state.recipe_defaults} defaults={state.recipe_defaults} fields={state.recipe_fields} onChange={setRecipe} only={['stop']} />
-        {(recipe ?? state.recipe_defaults).stop === 'epochs' && (
+        <RecipeForm recipe={recipe} defaults={state.recipe_defaults} fields={state.recipe_fields} onChange={setRecipe} only={['stop']} />
+        {recipe.stop === 'epochs' && (
           <p className={HINT}>
             {t('trainingEpochSteps')
-              .replace('{epochs}', String((recipe ?? state.recipe_defaults).epochs))
+              .replace('{epochs}', String(recipe.epochs))
               .replace('{songs}', String(dataset.items.length))
-              .replace('{steps}', String(Number((recipe ?? state.recipe_defaults).epochs) * dataset.items.length))}
+              .replace('{steps}', String(Number(recipe.epochs) * dataset.items.length))}
           </p>
         )}
         <button type="button" onClick={() => setAdvanced(value => !value)} className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" aria-expanded={advanced}>
           <ChevronDown size={13} className={`transition-transform ${advanced ? 'rotate-180' : ''}`} />{t('trainingAdvanced')}
         </button>
-        {advanced && <RecipeForm recipe={recipe ?? state.recipe_defaults} defaults={state.recipe_defaults} fields={state.recipe_fields} onChange={setRecipe} except={['stop']} />}
+        {advanced && <RecipeForm recipe={recipe} defaults={state.recipe_defaults} fields={state.recipe_fields} onChange={setRecipe} except={['stop']} />}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white/90 p-3 dark:border-white/10 dark:bg-zinc-950/90">
         <button type="button" onClick={onBack} className={OUTLINE}><ChevronLeft size={14} />{t('trainingBackSongs')}</button>
         <div className="flex items-center gap-3">
           {blocker && <span className="text-xs text-zinc-500">{blocker}</span>}
-          <button type="button" onClick={() => void start()} disabled={Boolean(blocker) || !packReady || starting} className={PRIMARY}>
+          <PrimaryButton type="button" onClick={() => void start()} disabled={Boolean(blocker) || !packReady || starting}>
             {starting ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}{t('trainingStart')}
-          </button>
+          </PrimaryButton>
         </div>
       </div>
+      </>}
     </div>
   );
 };
 
 /** The datasets as cards, and the drop zone that makes a new one. */
-const DatasetList: React.FC<{ state: TrainingState; busy: boolean; onOpen: (id: string) => void; onNew: (files: PickedFile[]) => void; onImport: (files: File[]) => void; importing: boolean }> = ({ state, busy, onOpen, onNew, onImport, importing }) => {
+const DatasetList: React.FC<{ state: TrainingState; busy: boolean; onOpen: (id: string) => void; onNew: (files: PickedFile[]) => void; onRecording: (take: SoundPick) => void; onImport: (files: File[]) => void; importing: boolean }> = ({ state, busy, onOpen, onNew, onRecording, onImport, importing }) => {
   const { t, songs } = useStrings();
+  const { language } = useI18n();
+  const [recordingMic, setRecordingMic] = useState(false);
   const importPicker = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     importPicker.current?.setAttribute('webkitdirectory', '');
@@ -824,7 +925,16 @@ const DatasetList: React.FC<{ state: TrainingState; busy: boolean; onOpen: (id: 
   const job = state.prepare;
   return (
     <div className="space-y-4">
-      <DropZone large onPicked={onNew} disabled={busy} title={t('trainingDropTitle')} hint={t('trainingDropHint')} />
+      <TrainingDropZone onPicked={onNew} disabled={busy}>
+        <button type="button" onClick={() => setRecordingMic(value => !value)} aria-expanded={recordingMic} className={OUTLINE}><Mic size={13} />{t('trainingRecordMic')}</button>
+      </TrainingDropZone>
+      {recordingMic && (
+        <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
+          <SoundSource place="training-mic" label={t('trainingRecordMic')} sources={['mic']} need={{ min: 3, good: 30, max: 600 }} value={null} disabled={busy}
+            titleFor={() => `${soundSourceStrings[language].recordingTitle} · ${new Date().toLocaleString(language, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+            onChange={pick => { if (pick) onRecording(pick); }} />
+        </div>
+      )}
       {state.datasets.length > 0 && (
         <div className="flex items-center justify-between">
           <p className={LABEL}>{t('trainingDatasets')}</p>
@@ -917,9 +1027,7 @@ const ContinueRun: React.FC<{ run: TrainingRun; onChanged: () => void; onError: 
         </label>
       </div>
       {run.status === 'interrupted' && lastStep !== undefined && (
-        <p className="mt-1.5 text-[11px] leading-4 text-amber-700 dark:text-amber-300">
-          {tt('trainingInterruptedAt').replace('{step}', String(lastStep)).replace('{from}', String(from)).replace('{to}', String(target))}
-        </p>
+        <div className="mt-1.5"><Notice variant="plain" text={tt('trainingInterruptedAt').replace('{step}', String(lastStep)).replace('{from}', String(from)).replace('{to}', String(target))} /></div>
       )}
       <p className="mt-1.5 text-[11px] leading-4 text-zinc-500">{tt('trainingContinueHint').replace('{step}', String(from))}</p>
     </div>
@@ -928,7 +1036,26 @@ const ContinueRun: React.FC<{ run: TrainingRun; onChanged: () => void; onError: 
 
 const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (message: string) => void; onDelete: () => void }> = ({ run, onChanged, onError, onDelete }) => {
   const { t, tt } = useStrings();
+  const [preparingTakes, setPreparingTakes] = useState(false);
+  const compareCheckpoints = async () => {
+    setPreparingTakes(true);
+    try {
+      const { playlist_id } = await listenCheckpoints(run.id);
+      await playlistsChanged();
+      window.history.pushState({}, '', '/playlist/' + encodeURIComponent(playlist_id));
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } catch (problem) {
+      onError(errorText(problem));
+    } finally {
+      setPreparingTakes(false);
+    }
+  };
   const running = run.status === 'running';
+  const rvc = run.engine === 'rvc-burn';
+  const { language } = useI18n();
+  const voiceWords = voiceReplaceStrings[language];
+  const singWith = React.useContext(SingWithVoice);
+  const [installingRvcVoice, setInstallingRvcVoice] = useState(false);
   const last = run.steps[run.steps.length - 1];
   const cap = Number(run.recipe.steps) || 1;
   // an engine that stops on drift reports it per step; the stop is on the mean of the last 20
@@ -955,9 +1082,9 @@ const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (mes
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-zinc-900 dark:text-white">{run.name}</p>
-          <p className="mt-0.5 text-[11px] text-zinc-500">{run.dataset_name}{run.trigger ? ` · ${run.trigger}` : ''} · {tunedRun
+          <p className="mt-0.5 text-[11px] text-zinc-500">{run.dataset_name}{rvc ? ' · RVC · Burn CUDA' : ''}{run.engine === 'hotstep' ? (run.recipe.preset === 'hotstep-heartmula' ? ' · HeartMuLa 3B · HOT-Step' : ' · Stable Audio 3 Medium · HOT-Step') : ''}{run.trigger ? ` · ${run.trigger}` : ''} · {tunedRun
             ? <>{target > 0 ? `KL ${target} · ≤ ` : ''}{cap} {t('trainingSteps')}</>
-            : <>{tt(`trainingPresetName_${run.recipe.preset}`)} · {cap} {t('trainingSteps')} · {t('trainingSongsPerStep')}: {Number(run.recipe.grad_accum ?? 1)}</>}</p>
+            : (run.engine === 'hotstep' || rvc) ? <>{cap} {t('trainingSteps')}</> : <>{tt(`trainingPresetName_${run.recipe.preset}`)} · {cap} {t('trainingSteps')} · {t('trainingSongsPerStep')}: {Number(run.recipe.grad_accum ?? 1)}</>}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className={`inline-flex items-center gap-1 text-xs font-semibold ${tone}`}>{running && <Loader2 size={12} className="animate-spin" />}{tt(`trainingStatus_${run.status}`)}</span>
@@ -977,7 +1104,7 @@ const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (mes
               index < stageIndex ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : index === stageIndex ? 'bg-pink-500/15 text-pink-600 dark:text-pink-300' : 'bg-zinc-200/60 text-zinc-500 dark:bg-white/5'
             }`}
           >
-            {tt(`trainingStage_${stage}`)}
+            {tt(`trainingStage_${stage === 'sa3-train' || stage === 'heartmula-train' || stage === 'rvc-burn' ? 'train' : stage === 'heartmula-prepare' ? 'prepare' : stage}`)}
           </span>
         ))}
       </div>
@@ -1007,13 +1134,42 @@ const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (mes
         </>
       )}
       {running && run.device && !onCpu && <p className="mt-1.5 text-[11px] text-zinc-500">{t('trainingOnDevice').replace('{device}', run.device)}</p>}
-      {onCpu && <p role="alert" className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">{t('trainingOnCpuWarning')}</p>}
-      {running && !onCpu && run.f32_path && <p role="alert" className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">{t('trainingF32Path')}</p>}
-      {running && !onCpu && cardFull && <p role="alert" className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">{t(tunedRun ? 'trainingCardFullWarning' : 'trainingCardFullWarningPreset')}</p>}
+      {onCpu && <div className="mt-2"><Notice text={t('trainingOnCpuWarning')} /></div>}
+      {running && !onCpu && run.f32_path && <div className="mt-2"><Notice text={t('trainingF32Path')} /></div>}
+      {running && !onCpu && cardFull && <div className="mt-2"><Notice text={t(tunedRun ? 'trainingCardFullWarning' : 'trainingCardFullWarningPreset')} /></div>}
 
+      {rvc && run.rvc_best_checkpoint && <p className="mt-2 text-xs">
+        {t('trainingCheckpoints')} · {t('trainingStep')} {run.rvc_best_checkpoint.step} · Mel {run.rvc_best_checkpoint.mel.toFixed(3)}
+      </p>}
+      {rvc && run.rvc_voice_id && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" role="status">
+          <span>{voiceWords.trainReady.replace('{name}', run.name)}</span>
+          {singWith && <button type="button" className={OUTLINE} onClick={() => singWith(run.rvc_voice_id!)}>{voiceWords.singWith}</button>}
+        </div>
+      )}
+      {rvc && run.install_error && (
+        <div className="mt-2 space-y-1.5">
+          <RvcCodedNote failure={{ code: 'voice_install_failed', detail: run.install_error.error }} />
+          <button type="button" disabled={installingRvcVoice} className={OUTLINE}
+            onClick={() => {
+              setInstallingRvcVoice(true);
+              void installRvcBurnVoice(run.id).then(onChanged).catch(problem => onError(errorText(problem)))
+                .finally(() => setInstallingRvcVoice(false));
+            }}>
+            {voiceWords.retryInstall}
+          </button>
+        </div>
+      )}
+      {run.trainer && <p className="mt-2 text-xs">{t('trainingTrainer')} · {run.trainer.id} · {run.trainer.version.slice(0, 12)}</p>}
+      {run.training_base && <p className="text-xs">{t('trainingBase')} · {run.training_base.id}</p>}
+      {run.output_adapter && <p className="mt-3 text-xs">{t('trainingLoraName')}: <code>{run.output_adapter}</code></p>}
       {run.checkpoints.length > 0 && (
         <div className="mt-3">
-          <p className={LABEL}>{t('trainingCheckpoints')}</p>
+          <p className={LABEL}>{t('trainingCheckpoints')}{' '}<Hint text={t('trainingCheckpointFilesMore')} /></p>
+          {run.engine === 'yue2-cpp' && <button className={OUTLINE} type="button" disabled={preparingTakes} onClick={() => void compareCheckpoints()}>
+            {preparingTakes ? <Loader2 size={14} className="animate-spin" /> : <Headphones size={14} />}
+            {{ en: 'Compare all checkpoints · 35 s per take', ru: 'Сравнить все чекпойнты · 35 с на дубль', pt: 'Comparar checkpoints · 35 s por tomada', ja: '全チェックポイントを比較 · 各35秒', ko: '전체 체크포인트 비교 · 테이크당 35초', zh: '比较所有检查点 · 每个版本 35 秒', hu: 'Mentett modellállapotok összehasonlítása · 35 mp felvételenként', de: 'Alle Checkpoints vergleichen · 35 s pro Aufnahme' }[language]}
+          </button>}
           <div className="mt-1.5 flex flex-wrap gap-2">
             {[...run.checkpoints].sort((a, b) => a - b).map(step => {
               const installed = run.installed.includes(step);
@@ -1051,12 +1207,11 @@ const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (mes
 
       {!running && <ContinueRun run={run} onChanged={onChanged} onError={onError} />}
 
-      {run.error && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{run.error}</p>}
+      {run.error && <div className="mt-3"><ErrorNote text={failureStrings[language].trainingStopped} detail={run.error} /></div>}
       {run.log && run.log.length > 0 && (
-        <details className="mt-2">
-          <summary className="cursor-pointer text-[11px] text-zinc-500">{t('trainingLog')}</summary>
+        <Disclosure className="mt-2" title={t('trainingLog')}>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-zinc-100 p-2 text-[10px] leading-4 text-zinc-600 dark:bg-black/30 dark:text-zinc-400">{run.log.join('\n')}</pre>
-        </details>
+        </Disclosure>
       )}
     </section>
   );
@@ -1064,33 +1219,54 @@ const RunCard: React.FC<{ run: TrainingRun; onChanged: () => void; onError: (mes
 
 type Step = 'songs' | 'train' | 'result';
 
-export const TrainingPanel: React.FC = () => {
+const SingWithVoice = React.createContext<((voiceId: string) => void) | undefined>(undefined);
+
+function TrainingDropZone({ onPicked, disabled, children }: { onPicked: (files: PickedFile[]) => void; disabled?: boolean; children?: React.ReactNode }) {
   const { t } = useStrings();
+  return <DropZone large onPicked={onPicked} disabled={disabled}
+    title={t('trainingDropTitle')} hint={t('trainingDropHint')}>{children}</DropZone>;
+}
+
+export const TrainingPanel: React.FC<{ onSingWith?: (voiceId: string) => void }> = ({ onSingWith }) => {
+  const { t, tt } = useStrings();
+  const { language } = useI18n();
   const [state, setState] = useState<TrainingState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadingRecording, setLoadingRecording] = useState(false);
+  const [recordingError, setRecordingError] = useState<{ take: SoundPick; detail: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('songs');
+  const [recipes, setRecipes] = useState<Record<string, Recipe>>({});
+  const [bases, setBases] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<{ done: number; total: number } | null>(null);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState<{ kind: 'dataset' | 'run'; id: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   // a LoRA trains on the set's backbone even while songs are made on the person's own model
   const [ownModel, setOwnModel] = useState<string | null>(null);
+  const [ownModelNames, setOwnModelNames] = useState<Record<string, string> | null>(null);
   useEffect(() => {
     void fetch('/setup/own-model')
       .then(response => (response.ok ? response.json() : null))
-      .then((body: { selected?: string | null } | null) => setOwnModel(body?.selected ?? null))
+      .then((body: { selected?: string | null; selected_name?: Record<string, string> | null } | null) => {
+        setOwnModel(body?.selected ?? null);
+        setOwnModelNames(body?.selected_name ?? null);
+      })
       .catch((problem: unknown) => console.warn('[training] the own model was not read:', errorText(problem)));
   }, []);
 
   // the service being away is its own message, gone as soon as it answers again
   const [offline, setOffline] = useState<string | null>(null);
+  const refreshId = useRef(0);
   const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
     try {
-      setState(await fetchTraining());
+      const next = await fetchTraining();
+      if (id !== refreshId.current) return;
+      setState(next);
       setOffline(null);
     } catch (problem) {
-      setOffline(errorText(problem));
+      if (id === refreshId.current) setOffline(errorText(problem));
     }
   }, []);
 
@@ -1123,6 +1299,7 @@ export const TrainingPanel: React.FC = () => {
   };
 
   const createFrom = async (files: PickedFile[]) => {
+    setRecordingError(null);
     try {
       const made = await createDataset(nameFromPicked(files) || t('trainingNewDataset'), '');
       await refresh();
@@ -1131,6 +1308,19 @@ export const TrainingPanel: React.FC = () => {
       await addAndPrepare(made.id, files);
     } catch (problem) {
       setError(errorText(problem));
+    }
+  };
+
+  const createFromRecording = async (take: SoundPick) => {
+    setRecordingError(null);
+    setLoadingRecording(true);
+    try {
+      const file = await libraryTrackFile(take.songId, take.title);
+      await createFrom([{ file, folder: '' }]);
+    } catch (problem) {
+      setRecordingError({ take, detail: errorText(problem) });
+    } finally {
+      setLoadingRecording(false);
     }
   };
 
@@ -1149,7 +1339,7 @@ export const TrainingPanel: React.FC = () => {
     }
   };
 
-  const prepare = async (request: PrepareRequest) => {
+  const prepare = async (request: PrepareRequest & { retry?: boolean }) => {
     if (!dataset) return;
     setError(null);
     try {
@@ -1163,7 +1353,7 @@ export const TrainingPanel: React.FC = () => {
   const trainAfter = async (on: boolean) => {
     if (!dataset || !state) return;
     try {
-      await setTrainAfter(on ? { name: dataset.name, recipe: state.recipe_defaults } : null);
+      await setTrainAfter(on ? { name: dataset.name, recipe: recipes[dataset.id] ?? state.recipe_defaults, base_id: bases[dataset.id] } : null);
       await refresh();
     } catch (problem) {
       setError(errorText(problem));
@@ -1185,7 +1375,19 @@ export const TrainingPanel: React.FC = () => {
     }
   };
 
-  if (!state) return <p className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 size={14} className="animate-spin" />{offline}</p>;
+  const words = trainingPanelStrings[language];
+  const loadError = offline === null ? null : (
+    <ErrorNote compact text={words.loadFailed} detail={offline} action={{ label: words.retry, run: () => void refresh() }} />
+  );
+  if (!state) return loadError ?? <Skeleton />;
+  const jobFailures = job && dataset && job.dataset === dataset.id && job.finished
+    ? job.failures.filter(failure => !failure.item)
+    : [];
+  const selectedBase = dataset && bases[dataset.id];
+  const canTrainAfter = !selectedBase || selectedBase === 'stock'
+    ? state.pack_ready
+    : Boolean(state.training_shared_weights_ready && state.trainers?.[0]?.installed
+      && state.training_bases?.some(base => base.id === selectedBase && base.installed));
   const runs = dataset ? state.runs.filter(run => run.dataset_id === dataset.id) : [];
   // one step after another: training once there are songs, the result once there was a run
   const steps: { id: Step; label: string; open: boolean }[] = [
@@ -1195,6 +1397,7 @@ export const TrainingPanel: React.FC = () => {
   ];
 
   return (
+    <SingWithVoice.Provider value={onSingWith}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         {dataset ? (
@@ -1230,7 +1433,7 @@ export const TrainingPanel: React.FC = () => {
           <>
             <p className="min-w-0 flex-1 text-sm text-zinc-600 dark:text-zinc-400">
               {t('trainingIntro')}
-              {ownModel && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">{(t as unknown as (key: string) => string)('trainingOnSetModel').replace('{file}', ownModel)}</span>}
+              {ownModel && ownModelNames && <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{tt('trainingOnSetModel').replace('{file}', ownModelNames[language] || ownModelNames.en)}</span>}
             </p>
             <button type="button" onClick={() => setGuideOpen(value => !value)} className={OUTLINE} aria-pressed={guideOpen}><BookOpen size={13} />{t('trainingGuideOpen')}</button>
           </>
@@ -1238,10 +1441,19 @@ export const TrainingPanel: React.FC = () => {
       </div>
       {guideOpen && <TrainingGuide onClose={() => setGuideOpen(false)} />}
 
-      {!dataset && <DatasetList state={state} busy={Boolean(adding)} onOpen={id => { setOpenId(id); setStep(state.runs.some(run => run.dataset_id === id && run.status === 'running') ? 'result' : 'songs'); }} onNew={files => void createFrom(files)} onImport={files => void importFolder(files)} importing={importing} />}
+      {!dataset && <DatasetList state={state} busy={Boolean(adding) || loadingRecording} onOpen={id => { setOpenId(id); setStep(state.runs.some(run => run.dataset_id === id && run.status === 'running') ? 'result' : 'songs'); }} onNew={files => void createFrom(files)} onRecording={take => void createFromRecording(take)} onImport={files => void importFolder(files)} importing={importing} />}
 
+      {jobFailures.map(failure => (
+        <ErrorNote key={`${failure.step}:${failure.error}`} compact
+          text={`${tt(failure.step === 'training' ? 'trainingJob_training' : 'trainingJob_job')}: ${tt('trainingStatus_failed')}`}
+          detail={failure.error}
+          action={failure.step === 'job' ? {
+            label: t('trainingRetrySong'), disabled: busy,
+            run: () => void prepare({ lyrics: 'none', style: 'none', retry: true }),
+          } : undefined} />
+      ))}
       {dataset && step === 'songs' && (
-        <SongsStep
+        <SongsStep key={dataset.id}
           state={state}
           dataset={dataset}
           job={job}
@@ -1251,12 +1463,13 @@ export const TrainingPanel: React.FC = () => {
           onPrepare={request => void prepare(request)}
           onNext={() => setStep('train')}
           onTrainAfter={on => void trainAfter(on)}
+          canTrainAfter={canTrainAfter}
           onChanged={replace}
           onRefresh={() => void refresh()}
           onError={setError}
         />
       )}
-      {dataset && step === 'train' && <TrainStep state={state} dataset={dataset} job={job} onBack={() => setStep('songs')} onStarted={() => { setStep('result'); void refresh(); }} onChanged={replace} onRefresh={() => void refresh()} onError={setError} />}
+      {dataset && step === 'train' && <TrainStep state={state} recipe={recipes[dataset.id] ?? state.recipe_defaults} setRecipe={next => setRecipes(current => ({ ...current, [dataset.id]: next }))} baseId={bases[dataset.id] ?? 'stock'} setBaseId={next => setBases(current => ({ ...current, [dataset.id]: next }))} dataset={dataset} job={job} onBack={() => setStep('songs')} onStarted={() => { setStep('result'); void refresh(); }} onChanged={replace} onRefresh={() => void refresh()} onError={setError} ownModelFile={ownModelNames ? null : ownModel} />}
       {dataset && step === 'result' && (
         <div className="space-y-3">
           {runs.length === 0 && <p className="text-sm text-zinc-500">{t('trainingNoRuns')}</p>}
@@ -1264,13 +1477,11 @@ export const TrainingPanel: React.FC = () => {
         </div>
       )}
 
-      {offline && <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">{offline}</p>}
-      {error && (
-        <div role="alert" className="flex items-start gap-3 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
-          <p className="min-w-0 flex-1">{error}</p>
-          <button type="button" onClick={() => setError(null)} className="shrink-0" aria-label={t('adaptersCancel')}><X size={14} /></button>
-        </div>
-      )}
+      {loadError}
+      {error && <ErrorNote text={error} onClose={() => setError(null)} />}
+      {!dataset && recordingError && <ErrorNote text={failureStrings[language].fileRead} detail={recordingError.detail}
+        action={{ label: words.retry, run: () => void createFromRecording(recordingError.take) }}
+        onClose={() => setRecordingError(null)} />}
 
       <ConfirmDialog
         isOpen={deleting !== null}
@@ -1281,5 +1492,6 @@ export const TrainingPanel: React.FC = () => {
         onCancel={() => setDeleting(null)}
       />
     </div>
+    </SingWithVoice.Provider>
   );
 };

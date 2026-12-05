@@ -1,11 +1,9 @@
 //! The machine the studio runs on: its GPU, how much memory it has, and the
 //! model set that fits in it.
 
-#[cfg(not(any(windows, target_os = "macos")))]
-use std::path::PathBuf;
 use std::{process::Command, sync::OnceLock};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sysinfo::System;
 
 /// Bytes in the gigabyte memory is counted in: a "32 GB" computer has 32 × 2³⁰ bytes, not 32 × 10⁹.
@@ -95,24 +93,41 @@ pub fn cuda_build(compute: (u32, u32), driver_major: u32) -> Option<CudaBuild> {
     }
 }
 
-/// Why neither CUDA build runs on this NVIDIA card, in the words of the
-/// thresholds `cuda_build` applies.
-pub fn cuda_unavailable_reason(hardware: &Hardware) -> String {
-    match (hardware.compute_capability, hardware.driver_major) {
-        (Some(compute), _) if compute < CUDA12_OLDEST => format!("compute capability {}.{} is older than the 5.2 the CUDA 12 build starts at", compute.0, compute.1),
-        (Some(_), Some(driver)) if driver < CUDA12_DRIVER => format!("driver {driver} is older than the {CUDA12_DRIVER} CUDA 12 needs"),
-        _ => "nvidia-smi did not report the card's compute capability and driver".into(),
+/// Why neither packaged CUDA build runs on the selected card.
+pub(crate) fn cuda_unavailable_reason((major, minor): (u32, u32), driver: u32) -> String {
+    if (major, minor) < CUDA12_OLDEST {
+        format!("compute {major}.{minor} below minimum")
+    } else if driver < CUDA12_DRIVER {
+        format!("driver {driver} below minimum")
+    } else {
+        format!("compute {major}.{minor} not packaged")
     }
 }
 
-/// The NVIDIA card a CUDA failure happened on, in the words a report needs to
-/// tell a missing architecture from an old driver:
-/// `NVIDIA GeForce GTX 1050, compute 6.1, driver 581, cuda12 build`.
+/// The card, in the words a report needs: on NVIDIA, the card a CUDA failure
+/// happened on with its architecture and driver (`NVIDIA GeForce GTX 1050,
+/// compute 6.1, driver 581, cuda12 build`); on a Vulkan card, the card the
+/// engine computes on and the memory it was found to have (`Intel Arc B580,
+/// Vulkan, 12.0 GB`); on Apple Silicon, the chip and its unified memory.
 pub fn describe_card(hardware: &Hardware) -> Option<String> {
-    if !hardware.nvidia {
-        return None;
-    }
+    describe_card_on(hardware, cfg!(target_os = "macos"))
+}
+
+fn describe_card_on(hardware: &Hardware, macos: bool) -> Option<String> {
     let name = hardware.gpu_name.as_deref()?;
+    if macos {
+        return Some(if hardware.total_vram_gb > 0.0 {
+            format!("{name}, Metal, {:.1} GB unified memory", hardware.total_vram_gb)
+        } else {
+            format!("{name}, Metal, unified memory size unavailable")
+        });
+    }
+    if !hardware.nvidia {
+        return Some(match hardware.total_vram_gb {
+            gib if gib > 0.0 => format!("{name}, Vulkan, {gib:.1} GB"),
+            _ => format!("{name}, Vulkan, memory size not published by its driver"),
+        });
+    }
     let compute = hardware.compute_capability.map_or("unknown".to_string(), |(major, minor)| format!("{major}.{minor}"));
     let driver = hardware.driver_major.map_or("unknown".to_string(), |major| major.to_string());
     let build = hardware.cuda.map_or("no CUDA", CudaBuild::folder);
@@ -123,80 +138,85 @@ pub fn describe_card(hardware: &Hardware) -> Option<String> {
 /// overflow to infinity and poison every later attention; the engine's clamp
 /// keeps it in range and changes nothing on a card that never overflows.
 pub fn accumulates_in_fp16() -> bool {
-    probe().compute_capability.is_some_and(|compute| compute < (8, 0))
+    hardware().compute_capability.is_some_and(|compute| compute < (8, 0))
 }
 
-/// The CUDA build of the engine a card and driver that run `card` compute on: either build on Windows and Linux, the
-/// same table on both; none on a Mac, which has Metal.
-fn engine_cuda(card: Option<CudaBuild>) -> Option<CudaBuild> {
-    if cfg!(target_os = "macos") { None } else { card }
+/// The universal Windows and Linux packages contain cubins, without forward-compatible PTX.
+fn engine_has_cuda_image(compute: (u32, u32)) -> bool {
+    // Generic images also run on higher minor revisions of the same major. sm_120a is specific to 12.0.
+    matches!(compute, (5, 2..) | (6..=9, _) | (12, 0))
 }
 
-/// `nvidia-smi` costs tens of milliseconds and the setup screen polls status
-/// once per second while a download runs. The machine's GPU does not change
-/// inside one process lifetime, so probe it once.
-fn probe() -> &'static Hardware {
-    static HARDWARE: OnceLock<Hardware> = OnceLock::new();
-    HARDWARE.get_or_init(|| {
-        let mut system = System::new().expect("sysinfo has Windows, Linux and macOS");
-        system.refresh_memory();
-        let total_ram_gb = system.total_memory() as f64 / GIB;
-        let (gpu_name, total_vram_gb, nvidia) = match nvidia_smi() {
-            Some((name, vram)) => (Some(name), vram, true),
-            None => match display_adapter() {
-                Some((name, vram)) => (Some(name), vram, false),
-                None => (None, 0.0, false),
-            },
-        };
-        let device = if nvidia { nvidia_cuda_device() } else { None };
-        let runs_cuda = device.and_then(|(compute, driver)| cuda_build(compute, driver)).is_some();
-        let cuda = engine_cuda(device.and_then(|(compute, driver)| cuda_build(compute, driver)));
-        let card_cuda = device.and_then(|(compute, driver)| cuda_build(compute, driver));
-        let compute_capability = device.map(|(compute, _)| compute);
-        let driver_major = device.map(|(_, driver)| driver);
-        let vulkan = gpu_name.is_some() && cuda.is_none() && !cfg!(target_os = "macos");
-        Hardware {
-            vulkan,
-            on_processor: computes_on_processor(nvidia, total_vram_gb),
-            short_of_smallest_set: short_of_smallest_set(nvidia, total_vram_gb),
-            gpu_name,
-            total_vram_gb,
-            total_ram_gb,
-            nvidia,
-            cuda,
-            runs_cuda,
-            card_cuda,
-            compute_capability,
-            driver_major,
-            recommended: profile_for_machine(total_vram_gb, total_ram_gb, crate::model_manager::profile_weights_bytes),
-        }
-    })
+pub(crate) fn engine_cuda(device: Option<((u32, u32), u32)>) -> Option<CudaBuild> {
+    let (compute, driver) = device?;
+    if cfg!(target_os = "macos") || !engine_has_cuda_image(compute) { return None; }
+    cuda_build(compute, driver)
 }
 
 pub fn hardware() -> Hardware {
-    probe().clone()
+    static HOST: OnceLock<(f64, Option<(String, f64)>)> = OnceLock::new();
+    let (total_ram_gb, metal) = HOST.get_or_init(|| {
+        let mut system = System::new().expect("sysinfo has Windows, Linux and macOS");
+        system.refresh_memory();
+        (system.total_memory() as f64 / GIB, cfg!(target_os = "macos").then(display_adapter).flatten())
+    });
+    let plan = crate::cached_engine_gpu().ok();
+    let cuda_gpu = plan.as_ref().and_then(|plan| plan.resolved_cuda_gpu.as_ref());
+    let vulkan_gpu = plan.as_ref().filter(|plan| plan.uses_vulkan()).and_then(|plan| plan.resolved_vulkan_gpu.as_ref());
+    let (gpu_name, total_vram_gb) = if let Some(card) = cuda_gpu {
+        (Some(card.name.clone()), card.memory_mib as f64 / 1024.0)
+    } else if let Some(card) = vulkan_gpu {
+        (Some(card.name.clone()), card.memory_gib())
+    } else if let Some((name, memory)) = metal {
+        (Some(name.clone()), *memory)
+    } else {
+        (None, 0.0)
+    };
+    let nvidia = cuda_gpu.is_some();
+    let cuda = cuda_gpu.and_then(|card| card.build);
+    Hardware {
+        vulkan: vulkan_gpu.is_some(),
+        on_processor: computes_on_processor(nvidia, total_vram_gb),
+        short_of_smallest_set: short_of_smallest_set(nvidia, total_vram_gb),
+        gpu_name,
+        total_vram_gb,
+        total_ram_gb: *total_ram_gb,
+        nvidia,
+        cuda,
+        runs_cuda: cuda.is_some(),
+        card_cuda: cuda,
+        compute_capability: cuda_gpu.map(|card| card.compute),
+        driver_major: cuda_gpu.map(|card| card.driver),
+        recommended: profile_for_machine(
+            total_vram_gb,
+            *total_ram_gb,
+            cfg!(all(target_os = "macos", target_arch = "aarch64")),
+            crate::model_manager::profile_weights_bytes,
+        ),
+    }
 }
 
 
 /// Whether songs are computed on the processor: no card, or built-in graphics below the smallest local set. An
 /// NVIDIA card nvidia-smi lists is where the engine computes on CUDA at any size; a Mac computes on Metal.
 fn computes_on_processor(nvidia: bool, total_vram_gb: f64) -> bool {
-    let smallest = VRAM_TIERS.iter().map(|(_, tier)| *tier).fold(f64::INFINITY, f64::min);
+    let smallest = vram_tiers().iter().map(|(_, tier)| *tier).fold(f64::INFINITY, f64::min);
     !cfg!(target_os = "macos") && !nvidia && total_vram_gb < smallest
 }
 
 /// What the smallest set needs, when the card that computes the songs has less of it: an NVIDIA card computes on
 /// CUDA at any size, so one below the smallest tier is where songs run out of memory.
 fn short_of_smallest_set(nvidia: bool, total_vram_gb: f64) -> Option<f64> {
-    let smallest = VRAM_TIERS.iter().map(|(_, tier)| *tier).fold(f64::INFINITY, f64::min);
+    let smallest = vram_tiers().iter().map(|(_, tier)| *tier).fold(f64::INFINITY, f64::min);
     (!cfg!(target_os = "macos") && !computes_on_processor(nvidia, total_vram_gb) && total_vram_gb > 0.0 && total_vram_gb < smallest).then_some(smallest)
 }
 
-/// VRAM tiers follow the strict-eviction peak of each set: the larger backbone
-/// half plus the KV cache and the compute buffers. The cache is sized to the
-/// song, about 1.5 GB for 130 s under guidance, so the tiers keep headroom for
-/// the longest songs.
-const VRAM_TIERS: [(&str, f64); 4] = [("native", 12.0), ("quality-q8", 8.0), ("balanced", 7.0), ("light", 5.5)];
+/// The video memory each local set needs, largest first, from the component catalogue's YuE2 sets: the strict-eviction
+/// peak of the set (the larger backbone half, a KV cache sized for the longest songs, the compute buffers) and the
+/// part of the card the system keeps for itself - an 8 GB card holds Balanced, not Q8_0.
+fn vram_tiers() -> &'static [(&'static str, f64)] {
+    crate::model_manager::vram_tiers()
+}
 
 /// The unquantised set stays in the list for whoever picks it; the studio never recommends full weights,
 /// Q8_0 is near lossless at half the memory.
@@ -214,7 +234,7 @@ const WORK_RAM_GB: f64 = 2.0;
 /// computer's memory, or on the processor they live in RAM with the buffers.
 pub fn ram_needed_gb(profile: &str, weights_bytes: u64, total_vram_gb: f64) -> f64 {
     // Apple Silicon's video memory is the system's own, so weights "on the card" still take the RAM
-    let on_card = !cfg!(target_os = "macos") && VRAM_TIERS.iter().any(|(id, tier)| *id == profile && total_vram_gb >= *tier);
+    let on_card = !cfg!(target_os = "macos") && vram_tiers().iter().any(|(id, tier)| *id == profile && total_vram_gb >= *tier);
     if on_card {
         SYSTEM_RAM_GB + LOADING_RAM_GB
     } else {
@@ -222,11 +242,17 @@ pub fn ram_needed_gb(profile: &str, weights_bytes: u64, total_vram_gb: f64) -> f
     }
 }
 
-/// The largest set the card and the memory both hold; without a card for any
-/// set, the lightest one when the memory holds it in RAM.
-fn profile_for_machine(total_vram_gb: f64, total_ram_gb: f64, weights_bytes: impl Fn(&str) -> u64) -> Option<&'static str> {
-    let fits = |id: &str| total_ram_gb >= ram_needed_gb(id, weights_bytes(id), total_vram_gb);
-    VRAM_TIERS
+/// Prefer a smaller set on Apple Silicon with up to 16 GiB of unified memory.
+/// Otherwise choose the largest set that fits, falling back to Light for RAM-only generation.
+fn profile_for_machine(total_vram_gb: f64, total_ram_gb: f64, apple_silicon: bool, weights_bytes: impl Fn(&str) -> u64) -> Option<&'static str> {
+    let dedicated_vram_gb = if apple_silicon { 0.0 } else { total_vram_gb };
+    let fits = |id: &str| total_ram_gb >= ram_needed_gb(id, weights_bytes(id), dedicated_vram_gb);
+    // On Apple Silicon with up to 16 GiB of unified memory, prefer the smaller backbone
+    // to leave more room for macOS and the rest of the generation workload.
+    if apple_silicon && total_ram_gb <= 16.0 {
+        return Some(FALLBACK_PROFILE).filter(|id| fits(id));
+    }
+    vram_tiers()
         .iter()
         .filter(|(id, _)| *id != FULL_WEIGHTS_PROFILE)
         .find(|(id, tier)| total_vram_gb >= *tier && fits(id))
@@ -237,7 +263,7 @@ fn profile_for_machine(total_vram_gb: f64, total_ram_gb: f64, weights_bytes: imp
 /// Chooses the complete local set on a clean install. This only records a
 /// selection; downloading any component remains a separate user action.
 pub fn recommended_local_profile() -> &'static str {
-    probe().recommended.unwrap_or(FALLBACK_PROFILE)
+    hardware().recommended.unwrap_or(FALLBACK_PROFILE)
 }
 
 fn quiet(program: &str) -> Command {
@@ -252,13 +278,21 @@ fn quiet(program: &str) -> Command {
     command
 }
 
-/// The card the studio was pointed at (`apply_saved_gpu`), as nvidia-smi's
-/// `-i` takes it: the same PCI order CUDA_DEVICE_ORDER=PCI_BUS_ID gives CUDA.
+/// The explicitly selected device, as nvidia-smi's -i takes it.
 pub(crate) fn chosen_card() -> Vec<String> {
-    match std::env::var("CUDA_VISIBLE_DEVICES").ok().and_then(|value| value.trim().parse::<u32>().ok()) {
-        Some(index) => vec!["-i".into(), index.to_string()],
-        None => Vec::new(),
-    }
+    crate::cached_engine_gpu().ok().and_then(|plan| plan.resolved_cuda_gpu)
+        .map_or_else(Vec::new, |card| vec!["-i".into(), card.uuid])
+}
+
+pub(crate) fn valid_gpu_uuid(value: &str) -> bool {
+    value.strip_prefix("GPU-").is_some_and(|uuid| uuid::Uuid::parse_str(uuid).is_ok())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum GpuChoice {
+    LegacyIndex(u32),
+    Uuid(String),
 }
 
 /// Every NVIDIA card; `None` when nvidia-smi did not answer (not on PATH, did not start, failed), which says nothing
@@ -269,8 +303,16 @@ pub fn nvidia_cards() -> Option<Cards> {
     remembered(&LAST, CARDS_FRESH, ask_nvidia_smi_for_cards)
 }
 
-/// NVIDIA cards: nvidia-smi index, name and memory in GB.
-pub type Cards = Vec<(u32, String, f64)>;
+/// NVIDIA cards reported by nvidia-smi.
+pub type Cards = Vec<NvidiaCard>;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NvidiaCard {
+    pub index: u32,
+    pub uuid: String,
+    pub name: String,
+    pub memory_gb: f64,
+}
 
 const CARDS_FRESH: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -284,53 +326,25 @@ fn remembered<T: Clone>(slot: &std::sync::Mutex<Option<(std::time::Instant, T)>>
     answer
 }
 
-fn ask_nvidia_smi_for_cards() -> Option<Cards> {
-    let output = quiet("nvidia-smi").args(["--query-gpu=index,name,memory.total", "--format=csv,noheader,nounits"]).output().ok()?;
+pub(crate) fn ask_nvidia_smi_for_cards() -> Option<Cards> {
+    let output = quiet("nvidia-smi").args(["--query-gpu=index,uuid,name,memory.total", "--format=csv,noheader,nounits"]).output().ok()?;
     if !output.status.success() {
         return None;
     }
-    Some(parse_cards(&String::from_utf8_lossy(&output.stdout)))
+    parse_cards(std::str::from_utf8(&output.stdout).ok()?)
 }
 
-fn parse_cards(csv: &str) -> Cards {
+fn parse_cards(csv: &str) -> Option<Cards> {
     csv.lines()
-        .filter_map(|line| {
+        .map(|line| {
             let mut fields = line.split(',').map(str::trim);
             let index = fields.next()?.parse().ok()?;
+            let uuid = fields.next()?;
             let name = fields.next()?.to_string();
-            let memory = fields.next()?.parse::<f64>().ok()? / 1024.0;
-            Some((index, name, memory))
+            let memory_gb = fields.next()?.parse::<f64>().ok()? / 1024.0;
+            valid_gpu_uuid(uuid).then(|| NvidiaCard { index, uuid: uuid.to_string(), name, memory_gb })
         })
         .collect()
-}
-
-fn nvidia_smi() -> Option<(String, f64)> {
-    let output = quiet("nvidia-smi").args(chosen_card()).args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let line = String::from_utf8_lossy(&output.stdout).lines().next()?.trim().to_owned();
-    let (name, memory) = line.rsplit_once(',')?;
-    Some((name.trim().into(), memory.trim().parse::<f64>().ok()? / 1024.0))
-}
-
-/// Asked apart from the name and memory: a driver too old to know
-/// `compute_cap` fails the whole query, and such a driver runs neither build.
-fn nvidia_cuda_device() -> Option<((u32, u32), u32)> {
-    let output = quiet("nvidia-smi").args(chosen_card()).args(["--query-gpu=compute_cap,driver_version", "--format=csv,noheader"]).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let line = String::from_utf8_lossy(&output.stdout).lines().next()?.trim().to_owned();
-    parse_cuda_query(&line)
-}
-
-/// `7.5, 581.29` into the compute capability and the driver's major version.
-fn parse_cuda_query(line: &str) -> Option<((u32, u32), u32)> {
-    let (compute, driver) = line.split_once(',')?;
-    let (major, minor) = compute.trim().split_once('.')?;
-    let driver_major = driver.trim().split('.').next()?.parse().ok()?;
-    Some(((major.parse().ok()?, minor.parse().ok()?), driver_major))
 }
 
 /// The display adapter with the most dedicated memory, from the driver's own
@@ -380,51 +394,47 @@ fn apple_chip(profile: &str) -> Option<String> {
 /// on a machine whose GPU works. Used by the Intel and AMD builds alike.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn display_adapter() -> Option<(String, f64)> {
-    let card = linux_card()?;
-    let name = linux_card_name(&card.vendor_id, &card.device_id);
-    Some((name, card.vram_gb))
+    let card = linux_cards().first()?;
+    Some((card.name.clone(), card.vram_gb))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-struct LinuxCard {
-    vendor_id: String,
-    device_id: String,
-    vram_gb: f64,
+pub(crate) struct LinuxCard {
+    pub name: String,
+    pub pci: Option<String>,
+    pub used_path: std::path::PathBuf,
+    pub vram_gb: f64,
+    pub nvidia: bool,
 }
 
-/// The first DRM card that is a PCI device, with the dedicated memory it
-/// reports. Only the proprietary AMD driver publishes `mem_info_vram_total`;
-/// where it is absent the size stays 0.0, which recommends the lightest set
-/// rather than guessing at one that may not fit.
+/// Static inventory for the lifetime of the studio, in DRM card order.
 #[cfg(not(any(windows, target_os = "macos")))]
-fn linux_card() -> Option<LinuxCard> {
-    let mut cards: Vec<PathBuf> = std::fs::read_dir("/sys/class/drm")
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("card") && name[4..].chars().all(|c| c.is_ascii_digit()))
-        })
-        .collect();
-    cards.sort();
-    cards.into_iter().find_map(|path| {
-        let device = path.join("device");
-        let read = |name: &str| -> Option<String> {
-            std::fs::read_to_string(device.join(name)).ok().map(|value| value.trim().to_owned())
-        };
-        let vendor_id = read("vendor")?;
-        let device_id = read("device").unwrap_or_default();
-        let vram_gb = read("mem_info_vram_total")
-            .and_then(|bytes| bytes.parse::<f64>().ok())
-            .map_or(0.0, |bytes| bytes / 1024.0 / 1024.0 / 1024.0);
-        Some(LinuxCard { vendor_id, device_id, vram_gb })
+pub(crate) fn linux_cards() -> &'static [LinuxCard] {
+    static CARDS: OnceLock<Vec<LinuxCard>> = OnceLock::new();
+    CARDS.get_or_init(|| {
+        let Ok(entries) = std::fs::read_dir("/sys/class/drm") else { return Vec::new() };
+        let mut cards: Vec<_> = entries.flatten().filter_map(|entry| {
+            let number: u32 = entry.file_name().to_str()?.strip_prefix("card")?.parse().ok()?;
+            Some((number, entry.path().join("device")))
+        }).collect();
+        cards.sort_by_key(|(number, _)| *number);
+        cards.into_iter().filter_map(|(_, device)| {
+            let read = |name: &str| std::fs::read_to_string(device.join(name)).ok();
+            let vendor = read("vendor")?;
+            let vendor = vendor.trim();
+            let model = read("device").unwrap_or_default();
+            let model = model.trim();
+            let pci = read("uevent").and_then(|text| text.lines().find_map(|line|
+                line.strip_prefix("PCI_SLOT_NAME=").map(str::to_owned)));
+            let vram_gb = read("mem_info_vram_total").and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|bytes| bytes as f64 / GIB)
+                .or_else(|| crate::vulkan_mem::device_memory_gb(vendor, model)).unwrap_or(0.0);
+            Some(LinuxCard { name: linux_card_name(vendor, model), pci, vram_gb,
+                used_path: device.join("mem_info_vram_used"), nvidia: vendor == "0x10de" })
+        }).collect()
     })
 }
 
-/// `lspci` names the card as a person would; without it the vendor still names
-/// it well enough to reach the GPU. `8086` is Intel, `1002` and `1022` AMD.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn linux_card_name(vendor_id: &str, device_id: &str) -> String {
     let vendor = match vendor_id.trim_start_matches("0x").to_ascii_lowercase().as_str() {
@@ -516,13 +526,18 @@ mod tests {
 
     #[test]
     fn the_engine_computes_on_the_cuda_build_this_platform_ships() {
-        use super::{engine_cuda, CudaBuild};
-        assert_eq!(engine_cuda(None), None, "no NVIDIA card, or a driver that runs neither build: Vulkan");
-        if cfg!(target_os = "macos") {
-            assert_eq!(engine_cuda(Some(CudaBuild::Cuda13)), None, "a Mac computes on Metal");
-        } else {
-            assert_eq!(engine_cuda(Some(CudaBuild::Cuda13)), Some(CudaBuild::Cuda13), "Turing and newer, driver 580 or newer");
-            assert_eq!(engine_cuda(Some(CudaBuild::Cuda12)), Some(CudaBuild::Cuda12), "Maxwell to Volta and GTX 16, driver 525 or newer");
+        use super::{cuda_build, engine_cuda, CudaBuild};
+        assert_eq!(engine_cuda(None), None);
+        for compute in [(10, 0), (10, 3), (11, 0), (12, 1), (13, 0)] {
+            assert_eq!(cuda_build(compute, 590), Some(CudaBuild::Cuda13));
+            assert_eq!(engine_cuda(Some((compute, 590))), None);
+        }
+        for (compute, driver, build) in [
+            ((5, 2), 560, CudaBuild::Cuda12), ((6, 1), 581, CudaBuild::Cuda12),
+            ((7, 2), 581, CudaBuild::Cuda12), ((7, 5), 581, CudaBuild::Cuda13),
+            ((8, 7), 590, CudaBuild::Cuda13), ((12, 0), 590, CudaBuild::Cuda13),
+        ] {
+            assert_eq!(engine_cuda(Some((compute, driver))), (!cfg!(target_os = "macos")).then_some(build));
         }
     }
 
@@ -542,19 +557,37 @@ mod tests {
 
     #[test]
     fn with_enough_memory_the_card_picks_the_set() {
-        assert_eq!(profile_for_machine(24.0, 64.0, weights), Some("quality-q8"));
-        assert_eq!(profile_for_machine(11.9, 32.0, weights), Some("quality-q8"));
-        assert_eq!(profile_for_machine(8.0, 16.0, weights), Some("quality-q8"));
-        assert_eq!(profile_for_machine(7.6, 16.0, weights), Some("balanced"));
-        assert_eq!(profile_for_machine(6.0, 16.0, weights), Some("light"));
+        assert_eq!(profile_for_machine(24.0, 64.0, false, weights), Some("quality-q8"));
+        assert_eq!(profile_for_machine(11.9, 32.0, false, weights), Some("quality-q8"));
+        assert_eq!(profile_for_machine(10.0, 16.0, false, weights), Some("quality-q8"));
+        // Q8_0 on an 8 GB card ran out of memory while loading for 108 of 118 such failures of 5.0
+        assert_eq!(profile_for_machine(8.0, 16.0, false, weights), Some("balanced"));
+        assert_eq!(profile_for_machine(7.6, 16.0, false, weights), Some("balanced"));
+        assert_eq!(profile_for_machine(6.0, 16.0, false, weights), Some("light"));
+    }
+
+    #[test]
+    fn apple_silicon_with_up_to_16_gib_recommends_light_when_it_fits() {
+        let weights = crate::model_manager::profile_weights_bytes;
+        for memory in [15.0, 16.0] {
+            assert_eq!(profile_for_machine(memory, memory, true, weights), Some("light"));
+        }
+        assert_eq!(profile_for_machine(17.0, 17.0, true, weights), Some("quality-q8"));
+        assert_eq!(profile_for_machine(6.0, 6.0, true, weights), None);
+    }
+
+    #[test]
+    fn a_discrete_gpu_with_16_gib_of_system_ram_can_still_recommend_quality() {
+        let weights = crate::model_manager::profile_weights_bytes;
+        assert_eq!(profile_for_machine(12.0, 16.0, false, weights), Some("quality-q8"));
     }
 
     #[test]
     fn without_a_card_for_any_set_the_light_one_runs_from_memory_that_holds_it() {
-        assert_eq!(profile_for_machine(4.0, 16.0, weights), Some("light"));
-        assert_eq!(profile_for_machine(0.0, 16.0, weights), Some("light"));
-        assert_eq!(profile_for_machine(0.0, 8.0, weights), None);
-        assert_eq!(profile_for_machine(2.0, 8.0, weights), None);
+        assert_eq!(profile_for_machine(4.0, 16.0, false, weights), Some("light"));
+        assert_eq!(profile_for_machine(0.0, 16.0, false, weights), Some("light"));
+        assert_eq!(profile_for_machine(0.0, 8.0, false, weights), None);
+        assert_eq!(profile_for_machine(2.0, 8.0, false, weights), None);
     }
 
     #[test]
@@ -562,13 +595,13 @@ mod tests {
         assert_eq!(ram_needed_gb("quality-q8", weights("quality-q8"), 12.0), 6.0);
         let light_in_memory = ram_needed_gb("light", weights("light"), 0.0);
         assert!((8.5..9.0).contains(&light_in_memory), "{light_in_memory}");
-        assert!(profile_for_machine(8.0, 5.0, weights).is_none());
+        assert!(profile_for_machine(8.0, 5.0, false, weights).is_none());
     }
 
     #[test]
     fn every_recommendation_is_a_declared_profile() {
         for vram in [6.0, 7.5, 10.0, 16.0, 24.0] {
-            assert!(crate::model_manager::profile_exists(profile_for_machine(vram, 64.0, weights).unwrap()));
+            assert!(crate::model_manager::profile_exists(profile_for_machine(vram, 64.0, false, weights).unwrap()));
         }
         assert!(crate::model_manager::profile_exists(FALLBACK_PROFILE));
     }
@@ -590,13 +623,6 @@ mod tests {
         assert_eq!(cuda_build((8, 6), 511), None);
     }
 
-    #[test]
-    fn the_cuda_query_reads_the_capability_and_the_driver_major() {
-        assert_eq!(parse_cuda_query("7.5, 581.29"), Some(((7, 5), 581)));
-        assert_eq!(parse_cuda_query("12.0, 591.44"), Some(((12, 0), 591)));
-        assert_eq!(parse_cuda_query("[N/A], 581.29"), None);
-    }
-
     #[cfg(windows)]
     #[test]
     fn the_adapter_with_the_most_memory_wins_and_basic_display_never_does() {
@@ -607,7 +633,7 @@ mod tests {
         assert_eq!(vram, 16.0);
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn a_linux_card_is_named_from_its_vendor_when_lspci_is_silent() {
         // No device id resolves through lspci, so the vendor carries the name.
@@ -621,7 +647,7 @@ mod tests {
         assert_eq!(linux_card_name("8086", "ffff").split(' ').next(), Some("Intel"));
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn an_lspci_line_keeps_the_adapter_name_and_drops_the_class_and_ids() {
         // The real shape of `lspci -nn` on this machine, with a decoy line
@@ -645,9 +671,15 @@ mod tests {
     }
 
     #[test]
-    fn the_card_list_reads_nvidia_smi_lines() {
-        let cards = parse_cards("0, NVIDIA GeForce RTX 4090, 24564\n1, NVIDIA GeForce RTX 3060, 12288\n");
-        assert_eq!(cards, vec![(0, "NVIDIA GeForce RTX 4090".to_string(), 24564.0 / 1024.0), (1, "NVIDIA GeForce RTX 3060".to_string(), 12.0)]);
+    fn a_saved_card_uses_its_uuid_when_cuda_and_nvml_have_opposite_orders() {
+        let low_pci = "GPU-00000000-0000-0000-0000-000000000001";
+        let high_pci = "GPU-00000000-0000-0000-0000-000000000002";
+        // NVML calls the card at the higher PCI address 0. CUDA's PCI order would call it 1.
+        let cards = parse_cards(&format!("0, {high_pci}, NVIDIA GeForce RTX 4090, 24564\n1, {low_pci}, NVIDIA GeForce RTX 3060, 12288\n")).unwrap();
+        assert_eq!(cards[0].name, "NVIDIA GeForce RTX 4090");
+        assert_eq!(cards[1].memory_gb, 12.0);
+        assert_eq!(cards[1].uuid, low_pci);
+        assert!(parse_cards("0, unreadable").is_none());
     }
 
     #[test]
@@ -663,6 +695,44 @@ mod tests {
         assert_eq!(asked.get(), 1, "a failed answer is kept too");
         remembered(&slot, std::time::Duration::ZERO, ask);
         assert_eq!(asked.get(), 2, "an answer past its life is asked again");
+    }
+
+    #[test]
+    fn a_card_is_described_with_its_platform_backend_and_memory() {
+        // A card the engine computes on is named from its PCI identity, and on
+        // Linux sized by Vulkan when the kernel publishes nothing (Intel's xe
+        // driver): that size is what recommends a set and keeps a working card
+        // from reading as a processor-only machine.
+        let card = Hardware {
+            gpu_name: Some("Intel Arc B580".into()),
+            total_vram_gb: 11.93,
+            total_ram_gb: 32.0,
+            nvidia: false,
+            cuda: None,
+            runs_cuda: false,
+            card_cuda: None,
+            compute_capability: None,
+            driver_major: None,
+            recommended: Some("quality-q8"),
+            vulkan: true,
+            on_processor: false,
+            short_of_smallest_set: None,
+        };
+        assert_eq!(describe_card_on(&card, false).as_deref(), Some("Intel Arc B580, Vulkan, 11.9 GB"));
+        // A card nothing sizes still appears in a report, saying so, instead of
+        // reading as no card at all.
+        let unsized_card = Hardware { total_vram_gb: 0.0, ..card.clone() };
+        assert_eq!(describe_card_on(&unsized_card, false).as_deref(), Some("Intel Arc B580, Vulkan, memory size not published by its driver"));
+        let mac = Hardware {
+            gpu_name: Some("Apple M2 Max".into()),
+            total_vram_gb: 32.0,
+            vulkan: false,
+            ..card
+        };
+        assert_eq!(describe_card_on(&mac, true).as_deref(), Some("Apple M2 Max, Metal, 32.0 GB unified memory"));
+        let no_card = Hardware { gpu_name: None, ..mac };
+        assert_eq!(describe_card_on(&no_card, true), None);
+        assert_eq!(describe_card_on(&no_card, false), None);
     }
 
     #[cfg(not(windows))]

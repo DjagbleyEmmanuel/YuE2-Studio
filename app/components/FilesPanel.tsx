@@ -1,9 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FailureNote, failureOf, type Failure } from './kit/ErrorNote';
+import { failureStrings } from '../i18n/failures';
+import { formatSize } from '../services/fileSize';
 import { createPortal } from 'react-dom';
 import { Check, FolderDown, FolderOpen, Loader2, Minimize2, Move, X } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { onSaving, revealSaved, type SavingFile } from '../services/saveFile';
 import { dockSlot, useFloatable } from '../services/useFloatable';
+import { Toast } from './Toast';
 
 /**
  * The files saved this session, from Dub Studio's files panel: a chip in the
@@ -11,24 +15,35 @@ import { dockSlot, useFloatable } from '../services/useFloatable';
  * progress while it is written and a way to it in Explorer once it is.
  */
 
-const size = (bytes?: number | null) => {
-  if (!bytes || bytes <= 0) return '';
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
-};
-
 export const FilesPanel: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const size = (bytes?: number | null) => (bytes && bytes > 0 ? formatSize(bytes, language) : '');
   const [files, setFiles] = useState<SavingFile[]>([]);
+  const [error, setError] = useState<{ name?: string; detail: string }>();
   const [, redraw] = useState(0);
   const panel = useFloatable('files', { x: window.innerWidth - 360, y: 64 });
   const shown = useRef(0);
+  const opener = useRef<HTMLButtonElement | null>(null);
+
+  const focusMinimizeButton = useCallback((button: HTMLButtonElement | null) => {
+    if (button && opener.current) button.focus();
+  }, []);
+
+  const restoreDockFocus = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !opener.current) return;
+    // The original dock button unmounts while the panel is floating.
+    opener.current = null;
+    button.focus();
+  }, []);
 
   useEffect(() => onSaving((change) => {
+    if (change.state === 'error' && change.error) {
+      setError({ name: change.name, detail: change.error });
+    }
     setFiles((current) => {
       const known = current.find((file) => file.id === change.id);
       if (!known) return change.name ? [{ state: 'saving', ...change } as SavingFile, ...current] : current;
+      if (known.state !== 'saving' && change.state !== 'done' && change.state !== 'error') return current;
       return current.map((file) => (file.id === change.id ? { ...file, ...change } : file));
     });
   }), []);
@@ -43,15 +58,22 @@ export const FilesPanel: React.FC = () => {
   }, [files.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!files.length) return null;
+  const notice = error && createPortal(
+    <Toast message={error.name ? `${error.name}: ${failureStrings[language].fileSave}` : failureStrings[language].fileSave} detail={error.detail} type="error" isVisible onClose={() => setError(undefined)} />,
+    document.body,
+  );
   const busy = files.filter((file) => file.state === 'saving').length;
 
   if (!panel.floating) {
     const slot = dockSlot();
-    if (!slot) return null;
-    return createPortal(
+    return <>{notice}{slot && createPortal(
       <button
         type="button"
-        onClick={panel.pop}
+        ref={restoreDockFocus}
+        onClick={(event) => {
+          opener.current = event.currentTarget;
+          panel.pop();
+        }}
         title={t('filesTitle')}
         className="flex w-full items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-left text-zinc-600 transition-colors hover:border-pink-400 hover:text-pink-600 dark:border-white/10 dark:text-zinc-300"
       >
@@ -60,11 +82,23 @@ export const FilesPanel: React.FC = () => {
         <span className="text-[11px] tabular-nums text-zinc-400">{files.length}</span>
       </button>,
       slot,
-    );
+    )}</>;
   }
 
+  const onPanelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const { target, currentTarget } = event;
+    if (!(target instanceof Element) || !currentTarget.contains(target)) return;
+    const dialog = target.closest('dialog[open], [role="dialog"], [role="alertdialog"]');
+    if (dialog && currentTarget.contains(dialog)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    panel.dock();
+  };
+
   return (
-    <div className="fixed z-45 w-[min(calc(var(--vw)*90),340px)]" style={{ left: panel.pos.x, top: panel.pos.y }}>
+    <>{notice}
+    <div onKeyDown={onPanelKeyDown} className="fixed z-45 w-[min(calc(var(--vw)*90),340px)]" style={{ left: panel.pos.x, top: panel.pos.y }}>
       <div className="w-full overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-suno-card">
         <div
           onPointerDown={panel.onDragStart}
@@ -74,7 +108,7 @@ export const FilesPanel: React.FC = () => {
             <Move size={12} />
             {t('filesTitle')}
           </span>
-          <button type="button" onClick={panel.dock} title={t('filesDock')} className="text-zinc-400 hover:text-zinc-900 dark:hover:text-white">
+          <button type="button" ref={focusMinimizeButton} onClick={panel.dock} title={t('filesDock')} className="text-zinc-400 hover:text-zinc-900 dark:hover:text-white">
             <Minimize2 size={14} />
           </button>
         </div>
@@ -112,12 +146,13 @@ export const FilesPanel: React.FC = () => {
                     <FolderOpen size={13} /> {t('filesShowInFolder')}
                   </button>
                 )}
-                {file.state === 'error' && file.error && <div className="mt-1 wrap-break-word text-[11px] text-rose-600 dark:text-rose-300">{file.error}</div>}
+                {file.state === 'error' && file.error && <div className="mt-1"><FailureNote compact failure={failureOf('fileSave', file.error)} /></div>}
               </div>
             );
           })}
         </div>
       </div>
     </div>
+    </>
   );
 };

@@ -7,6 +7,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
+import { formatSize } from './fileSize';
 import type { Language } from '../i18n/translations';
 import { queryClient, SELF_READ } from './studioQueries';
 
@@ -36,7 +37,8 @@ export interface InstalledAdapter {
   /** The DiT width the weights fit, when known. */
   model?: DitFamily | null;
   slots: string[];
-  origin: { type: 'catalog' | 'imported' | 'trained' | 'hub'; catalog_id?: string; repo?: string; revision?: string; file?: string };
+  origin: { type: 'catalog' | 'imported' | 'trained' | 'hub'; catalog_id?: string; repo?: string; revision?: string; file?: string; training_base?: { id: string } };
+  training_base_matches?: boolean;
   created_at: string;
   bytes: number;
   error?: string | null;
@@ -284,10 +286,10 @@ export function usesFromSettings(settings: Record<string, unknown>): AdapterUse[
   return uses;
 }
 
-export const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB`;
+export const megabytes = formatSize;
 
 /** Installed adapters and slots, kept current while the library changes. */
-type AdapterLibrary = { installed: InstalledAdapter[]; slots: AdapterSlot[]; model: DitFamily | null };
+export type AdapterLibrary = { installed: InstalledAdapter[]; slots: AdapterSlot[]; model: DitFamily | null };
 
 const adaptersKey = ['adapters'] as const;
 /** Until the list is read: one value, so a screen's effects do not re-run on every render. */
@@ -301,10 +303,11 @@ if (typeof window !== 'undefined') {
 
 /** The installed adapters and the engine's slots, read once for every screen that shows them. */
 
-export function useAdapterLibrary(): AdapterLibrary {
+export function useAdapterLibrary(enabled = true): AdapterLibrary {
   return useQuery({
     queryKey: adaptersKey,
     queryFn: fetchAdapters,
+    enabled,
     select: (state) => ({ installed: state.installed, slots: state.slots, model: state.model ?? null }),
   }).data ?? NO_ADAPTERS;
 }

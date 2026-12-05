@@ -120,9 +120,13 @@ function openDialog(): Element | null {
 /// A control inside a song row names the song it belongs to.
 function readPage(): string {
   const lines: string[] = [];
-  const title = document.querySelector('h1, h2')?.textContent?.trim();
-  if (title) lines.push(`Page: ${title}`);
   const dialog = openDialog();
+  const scopeForTitle = dialog ?? document.querySelector('main') ?? document.body;
+  const labelledBy = scopeForTitle.getAttribute('aria-labelledby');
+  const title = (labelledBy && document.getElementById(labelledBy)?.textContent?.trim())
+    || scopeForTitle.getAttribute('aria-label')
+    || Array.from(scopeForTitle.querySelectorAll('h1, h2, h3')).find(visible)?.textContent?.trim();
+  if (title) lines.push(`Page: ${title}`);
   if (dialog) lines.push('A dialog is open; its controls are listed first, then the page behind it.');
   const scope = dialog ? [dialog, document.body] : [document.body];
   const seen = new Set<Element>();
@@ -156,6 +160,12 @@ function readPage(): string {
       if (element instanceof HTMLSelectElement) {
         parts.push(`value=${JSON.stringify(element.value)}`, `options=${JSON.stringify(Array.from(element.options).map((option) => option.value))}`);
       }
+      const describedBy = element.getAttribute('aria-describedby');
+      if (describedBy) {
+        const description = describedBy.trim().split(/\s+/)
+          .map(id => document.getElementById(id)?.textContent?.trim()).filter(Boolean).join(' ');
+        if (description) parts.push(`description=${JSON.stringify(description.slice(0, 1000))}`);
+      }
       const pressed = element.getAttribute('aria-checked') ?? element.getAttribute('aria-pressed') ?? element.getAttribute('aria-selected');
       if (pressed) parts.push(pressed === 'true' ? 'on' : 'off');
       const folding = tag === 'summary' ? element.closest('details') : null;
@@ -163,6 +173,11 @@ function readPage(): string {
       if ((element as HTMLButtonElement).disabled) parts.push('disabled');
       lines.push(parts.join(' '));
     }
+  }
+  const messages = (dialog ?? document.body).querySelectorAll('[role="status"], [role="alert"]');
+  for (const message of messages) {
+    const text = message.textContent?.replace(/\s+/g, ' ').trim();
+    if (text && visible(message)) lines.push(`${message.getAttribute('role')} ${JSON.stringify(text.slice(0, 1000))}`);
   }
   for (const [context, row] of rows) lines[row.at] = `${context}: ${row.parts.join(', ')}`;
   return lines.join('\n');
@@ -235,10 +250,14 @@ const builtIn: Record<string, Handler> = {
   console: () => ({ text: logged.length ? logged.map((entry) => `${entry.at} ${entry.level}: ${entry.text}`).join('\n') : 'Nothing logged.' }),
   async click(args) {
     const element = find(args);
+    if (element.closest('[data-person-only]')) {
+      throw new Error('The microphone is the person\'s: only their own click turns it on. Ask the person to press it.');
+    }
     element.scrollIntoView({ block: 'center' });
+    const clicked = label(element) || element.tagName.toLowerCase();
     element.click();
     await settle();
-    return { text: `Clicked ${label(element) || element.tagName.toLowerCase()}.` };
+    return { text: `Clicked ${clicked}.` };
   },
   async type(args) {
     const element = find(args);

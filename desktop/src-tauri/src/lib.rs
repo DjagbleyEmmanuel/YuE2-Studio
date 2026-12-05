@@ -7,13 +7,19 @@
 //! on loopback — a developer running it separately — the shell uses it instead
 //! of starting a second one.
 
+#[cfg(windows)]
+mod process_audio;
+mod window_audio;
+
 use std::{
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-const SERVER_PORT: u16 = 8791;
+mod song_notifications;
+
+const SERVER_PORT: u16 = music_server::DEFAULT_STUDIO_PORT;
 const RELEASES_URL: &str = "https://github.com/timoncool/YuE2-Studio/releases/latest";
 const STUDIO_DATA_DIRECTORY: &str = "YuE2 Studio";
 
@@ -22,6 +28,10 @@ const STUDIO_DATA_DIRECTORY: &str = "YuE2 Studio";
 /// to choose either of those. Environment overrides remain authoritative for
 /// portable/development installations.
 fn studio_data_directory() -> PathBuf {
+    if let Some(root) = std::env::var_os("YUE_STUDIO_DATA_ROOT") {
+        return PathBuf::from(root);
+    }
+
     // A portable copy keeps everything it owns beside itself: models, the
     // library, media, logs and settings. Nothing is written into AppData, so
     // deleting the folder deletes the studio, and carrying the folder to
@@ -42,6 +52,10 @@ fn studio_data_directory() -> PathBuf {
         return beside_the_executable;
     }
 
+    profile_data_directory()
+}
+
+fn profile_data_directory() -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(root) = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("APPDATA")) {
@@ -79,11 +93,40 @@ fn keeps_everything_beside_itself() -> bool {
     studio_data_directory().starts_with(executable_directory())
 }
 
+/// Settings in an old default directory could have belonged to several forced
+/// profiles. Report possible manual recovery paths without opening those files.
+fn report_legacy_runtime_paths(data_root: &Path) {
+    let adjacent = executable_directory().join("data");
+    let profile = profile_data_directory();
+    for (old_root, duplicate) in [(&adjacent, false), (&profile, profile == adjacent)] {
+        if duplicate || old_root == data_root {
+            continue;
+        }
+        let settings = old_root.join("studio-settings.json");
+        if std::env::var_os("YUE_STUDIO_SETTINGS_PATH").is_none()
+            && !data_root.join("studio-settings.json").exists()
+            && settings.is_file()
+        {
+            eprintln!("[studio] To reuse verified legacy settings for this profile, set YUE_STUDIO_SETTINGS_PATH to {}", settings.display());
+        }
+        let models = old_root.join("models").join("yue2-cpp");
+        if std::env::var_os("YUE_MODELS_ROOT").is_none()
+            && !data_root.join("models").join("yue2-cpp").exists()
+            && models.is_dir()
+        {
+            eprintln!("[studio] To reuse verified legacy models for this profile, set YUE_MODELS_ROOT to {}", models.display());
+        }
+    }
+}
+
 /// Sets the same deterministic roots before the Axum bridge is spawned. Its
 /// environment is inherited by the bridge and the subsequently started native
 /// engine, so both always refer to one model library.
 fn configure_studio_runtime_paths() {
     let data_root = studio_data_directory();
+    if std::env::var_os("YUE_STUDIO_DATA_ROOT").is_some() {
+        report_legacy_runtime_paths(&data_root);
+    }
 
     // Temporary files count as leaving traces too: the engine, the downloader
     // and ffmpeg all write through the system temporary directory, and a
@@ -132,9 +175,33 @@ fn configure_studio_runtime_paths() {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServiceReadiness {
+    NotListening,
+    YuE2,
+    UnknownListener,
+}
+
+fn service_readiness(port: u16) -> ServiceReadiness {
+    match service_call_at(port, "GET", "/health", Duration::from_secs(1)) {
+        Ok((200, body)) if is_yue2_health(&body) => ServiceReadiness::YuE2,
+        Err(false) => ServiceReadiness::NotListening,
+        _ => ServiceReadiness::UnknownListener,
+    }
+}
+
+fn is_yue2_health(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|health|
+        health["status"] == "ok" && health["runtime"] == "native" && health["music_engine"]["id"] == "yue2-cpp"
+    )
+}
+
 fn service_is_ready() -> bool {
-    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, SERVER_PORT);
-    TcpStream::connect_timeout(&address.into(), Duration::from_millis(150)).is_ok()
+    service_readiness(SERVER_PORT) == ServiceReadiness::YuE2
+}
+
+fn occupied_service_port(port: u16) -> String {
+    format!("YuE2 Studio could not use 127.0.0.1:{port}. A process is listening there but is not responding as YuE2 Studio. Close the application using that port, then reopen YuE2 Studio.")
 }
 
 fn wait_until_ready(timeout: Duration) -> bool {
@@ -181,63 +248,100 @@ fn directory_is_writable(path: &std::path::Path) -> bool {
 /// closed. The service is started on its own runtime thread and the window
 /// only opens once it answers on loopback.
 fn start_service() -> Result<(), String> {
-    if service_is_ready() {
-        return Ok(());
+    match service_readiness(SERVER_PORT) {
+        ServiceReadiness::YuE2 => return Ok(()),
+        ServiceReadiness::UnknownListener => return Err(occupied_service_port(SERVER_PORT)),
+        ServiceReadiness::NotListening => {}
     }
 
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("music-server".into())
         .spawn(|| {
-            let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    eprintln!("could not create the studio service runtime: {error}");
-                    return;
-                }
-            };
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not create the studio service runtime: {error}"))?;
             // Closing the studio and opening it again leaves the previous
             // process holding the port for a moment. Giving up on the first
             // refusal left the window on a browser error page with no way back
             // except restarting the application.
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
-                match runtime.block_on(music_server::serve()) {
-                    Ok(()) => return,
-                    Err(error) if Instant::now() < deadline => {
+                match runtime.block_on(music_server::serve_on_port(SERVER_PORT)) {
+                    Ok(()) => return Ok(()),
+                    Err(error) if Instant::now() < deadline && error.downcast_ref::<std::io::Error>()
+                        .is_some_and(|cause| cause.kind() == std::io::ErrorKind::AddrInUse) => {
                         eprintln!("studio service could not start yet: {error}");
                         std::thread::sleep(Duration::from_millis(400));
                     }
                     Err(error) => {
-                        eprintln!("studio service stopped: {error}");
-                        return;
+                        music_server::studio_log!("studio service stopped: {error:#}");
+                        return Err(format!("The YuE2 Studio service could not run: {error:#}"));
                     }
                 }
             }
         })
         .map_err(|error| format!("could not start the studio service thread: {error}"))?;
 
-    if wait_until_ready(Duration::from_secs(30)) {
-        Ok(())
-    } else {
-        Err(format!("the studio service did not become ready on 127.0.0.1:{SERVER_PORT}"))
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if service_is_ready() {
+            return Ok(());
+        }
+        if worker.is_finished() {
+            return match worker.join() {
+                Ok(Err(error)) => Err(error),
+                Ok(Ok(())) => Err("The YuE2 Studio service stopped during startup.".into()),
+                Err(_) => Err("The YuE2 Studio service thread panicked during startup.".into()),
+            };
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("The YuE2 Studio service has not answered on 127.0.0.1:{SERVER_PORT} within 30 seconds."));
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+}
+
+/// The offline window can recover a stopped embedded service by restarting its owning process.
+#[tauri::command]
+async fn restart_offline_studio(app: tauri::AppHandle) -> Result<(), String> {
+    let ready = tauri::async_runtime::spawn_blocking(|| service_readiness(SERVER_PORT)).await
+        .map_err(|error| error.to_string())?;
+    match ready {
+        ServiceReadiness::YuE2 => Ok(()),
+        ServiceReadiness::UnknownListener => Err(occupied_service_port(SERVER_PORT)),
+        ServiceReadiness::NotListening => {
+            app.request_restart();
+            Ok(())
+        }
     }
 }
 
 /// One request to the studio's own service: its body; `Err(true)` when it took
 /// the request and gave nothing readable back, `Err(false)` when nothing listens.
 fn service_call(method: &str, path: &str, wait: Duration) -> Result<String, bool> {
+    service_call_at(SERVER_PORT, method, path, wait).map(|(_, body)| body)
+}
+
+fn service_call_at(port: u16, method: &str, path: &str, wait: Duration) -> Result<(u16, String), bool> {
     use std::io::{Read, Write};
-    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, SERVER_PORT);
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
     let Ok(mut stream) = TcpStream::connect_timeout(&address.into(), Duration::from_millis(500)) else {
         return Err(false);
     };
     let _ = stream.set_read_timeout(Some(wait));
-    let request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{SERVER_PORT}\r\nContent-Length: 0\r\n\r\n");
+    let _ = stream.set_write_timeout(Some(wait));
+    let request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n");
+    stream.write_all(request.as_bytes()).map_err(|_| true)?;
     let mut response = String::new();
-    if stream.write_all(request.as_bytes()).is_err() || stream.read_to_string(&mut response).is_err() {
-        return Err(true);
-    }
-    response.split("\r\n\r\n").nth(1).map(str::to_owned).ok_or(true)
+    let read = if path == "/health" {
+        stream.take(16 * 1024).read_to_string(&mut response)
+    } else {
+        stream.read_to_string(&mut response)
+    };
+    read.map_err(|_| true)?;
+    let (headers, body) = response.split_once("\r\n\r\n").ok_or(true)?;
+    let status = headers.lines().next().and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|status| status.parse().ok()).ok_or(true)?;
+    Ok((status, body.to_owned()))
 }
 
 /// The songs queued or being made, by job id; `None` when the service could not say in `wait`.
@@ -1057,7 +1161,6 @@ pub fn run() {
 
     configure_studio_runtime_paths();
     // the card chosen in the engine settings, for every CUDA process after this
-    music_server::apply_saved_gpu();
 
     // the service names the studio's version to agents, which only the shell knows
     let context = tauri::generate_context!();
@@ -1094,16 +1197,24 @@ pub fn run() {
                 .build(),
         )
         .manage(Prompts::default())
+        .manage(window_audio::WindowAudio::default())
         .manage(Session::new(launch.headless))
         .invoke_handler(tauri::generate_handler![
+            window_audio::audio_capture_windows,
+            window_audio::record_window_audio,
+            window_audio::stop_window_audio,
             open_visualizer_window,
             open_audio_editor_window,
+            restart_offline_studio,
             set_window_region,
             quit_prompt_shown,
             quit_prompt_cancelled,
             quit_studio,
             close_to_tray,
             set_close_to_tray,
+            song_notifications::notify_song_ready,
+            song_notifications::song_notification_preference,
+            song_notifications::set_song_notification_preference,
             pending_update,
             install_update
         ]);
@@ -1117,10 +1228,10 @@ pub fn run() {
             // access from the network is on
             let resolver = app.asset_resolver();
             music_server::set_asset_source(Box::new(move |path: &str| resolver.get(path.to_string()).map(|asset| (asset.bytes.to_vec(), asset.mime_type))));
-            // "Save as" for what the window saves: Windows' own dialog, over
-            // the studio's window, asked for by the service off the UI thread.
+            // The service asks for a native Save As dialog off the UI thread.
             let dialogs = app.handle().clone();
             music_server::set_save_dialog(Box::new(move |name: &str, start: Option<std::path::PathBuf>| {
+                #[cfg(not(windows))]
                 use tauri::Manager;
                 use tauri_plugin_dialog::DialogExt;
                 let mut dialog = dialogs.dialog().file().set_file_name(name);
@@ -1130,6 +1241,9 @@ pub fn run() {
                 if let Some(folder) = start {
                     dialog = dialog.set_directory(folder);
                 }
+                // Windows can stall before showing the Common Item Dialog when
+                // the WebView's top-level HWND is passed as its owner.
+                #[cfg(not(windows))]
                 if let Some(window) = dialogs.get_webview_window("main") {
                     dialog = dialog.set_parent(&window);
                 }
@@ -1261,7 +1375,11 @@ pub fn run() {
         return;
     }
     if let Err(error) = start_service() {
-        eprintln!("failed to start the studio service: {error}");
+        music_server::studio_log!("failed to start the studio service: {error}");
+        if !launch.headless {
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            app.dialog().message(error).title("YuE2 Studio could not start").kind(MessageDialogKind::Error).show(|_| {});
+        }
     }
 
     app.run(|app, event| {
@@ -1314,6 +1432,80 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_runtime_paths_follow_data_root() {
+        const CASE: &str = "YUE2_QA_RUNTIME_PATHS_CASE";
+        const DATA: &str = "YUE_STUDIO_DATA_ROOT";
+        const MODELS: &str = "YUE_MODELS_ROOT";
+        const SETTINGS: &str = "YUE_STUDIO_SETTINGS_PATH";
+
+        // The shell configures process environment before starting the service.
+        // Check that real entry point in isolated test processes.
+        if std::env::var_os(CASE).is_some() {
+            let data = std::env::var_os(DATA).map(PathBuf::from).unwrap_or_else(studio_data_directory);
+            let models = std::env::var_os(MODELS).map(PathBuf::from)
+                .unwrap_or_else(|| data.join("models/yue2-cpp"));
+            let settings = std::env::var_os(SETTINGS).map(PathBuf::from)
+                .unwrap_or_else(|| data.join("studio-settings.json"));
+            configure_studio_runtime_paths();
+            for (name, expected) in [(DATA, data), (MODELS, models), (SETTINGS, settings)] {
+                assert_eq!(std::env::var_os(name).map(PathBuf::from), Some(expected), "{name}");
+            }
+            println!("Checked the configured desktop runtime paths");
+            return;
+        }
+
+        let test_root = std::env::temp_dir().join("Studio runtime path fixture");
+        for (data, individual) in [(false, false), (true, false), (true, true)] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "tests::desktop_runtime_paths_follow_data_root", "--nocapture"])
+                .env(CASE, "1").env_remove(DATA).env_remove(MODELS).env_remove(SETTINGS);
+            if data {
+                child.env(DATA, test_root.join("profile"));
+            }
+            if individual {
+                child.env(MODELS, test_root.join("own models"));
+                child.env(SETTINGS, test_root.join("own settings.json"));
+            }
+            let output = child.output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && stdout.contains("Checked the configured desktop runtime paths"),
+                "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+
+    #[test]
+    fn readiness_recognizes_an_existing_yue2_service_and_rejects_other_listeners() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        for (status, body, expected) in [
+            ("200 OK", r#"{"status":"ok","runtime":"native","music_engine":{"id":"yue2-cpp","reachable":false}}"#, ServiceReadiness::YuE2),
+            ("200 OK", r#"{"status":"ok","runtime":"native","music_engine":{"id":"minimaxmusic-cpp"}}"#, ServiceReadiness::UnknownListener),
+            ("404 Not Found", "not a studio", ServiceReadiness::UnknownListener),
+        ] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let peer = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = BufReader::new(&mut stream);
+                let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                assert_eq!(line, "GET /health HTTP/1.0\r\n");
+                loop {
+                    line.clear();
+                    if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" { break; }
+                }
+                write!(stream, "HTTP/1.0 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            });
+            assert_eq!(service_readiness(port), expected);
+            peer.join().unwrap();
+        }
+        let message = occupied_service_port(SERVER_PORT);
+        assert!(message.contains(&format!("127.0.0.1:{SERVER_PORT}")));
+        assert!(message.contains("Close the application using that port"));
+    }
 
     #[test]
     fn the_close_button_hides_with_the_setting_on_or_for_the_agent_and_only_with_the_tray_there() {

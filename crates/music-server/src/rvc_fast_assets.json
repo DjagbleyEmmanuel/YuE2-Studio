@@ -1,0 +1,29 @@
+{
+  "windows": {
+    "file": "yue2-rvc-vocal-fast-windows-cuda13-x64.zip",
+    "sha256": "c66245539fa28faa01f0078facf8cd27b1b5ca90846917cca9f695c492c9250e",
+    "bytes": 685042401
+  },
+  "linux12": {
+    "file": "yue2-rvc-vocal-fast-linux-cuda12-x64.tar.gz",
+    "sha256": "4e5969d0d752285aa75baf2c08789eea72bcf7ae04c438e5ef03c90d6d375937",
+    "bytes": 916765336
+  },
+  "linux13": {
+    "file": "yue2-rvc-vocal-fast-linux-cuda13-x64.tar.gz",
+    "sha256": "e9ec89dd3e5c85b64b03c5b7df0d999f13e1b35f54d89297c67a676e5f6246e8",
+    "bytes": 752570041
+  },
+  "macos_cpu": {
+    "file": "vocal-fast-macos-arm64-cpu.tar.gz",
+    "url": "https://github.com/timoncool/vocal-fast-rs/releases/download/component-03c3be316067/vocal-fast-macos-arm64-cpu.tar.gz",
+    "sha256": "409f24075b4a7b9dd86953ff9da0ea25de10c4f97f1727076b8681091738c873",
+    "bytes": 7753829
+  },
+  "macos_metal": {
+    "file": "vocal-fast-macos-arm64-metal-preview.tar.gz",
+    "url": "https://github.com/timoncool/vocal-fast-rs/releases/download/component-300ad493ace0/vocal-fast-macos-arm64-metal-preview.tar.gz",
+    "sha256": "c31ff0237af06a964a8178fdd6c684e2ff4291a147c4d6237c609ecab552703b",
+    "bytes": 7756736
+  }
+}

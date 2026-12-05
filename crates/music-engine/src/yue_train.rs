@@ -86,6 +86,8 @@ pub struct TrainingInputs {
     pub audio: PathBuf,
     /// The training models folder, holding [`TRAINING_FILES`].
     pub models: PathBuf,
+    /// The selected ConvRot Safetensors, independent of the shared pack.
+    pub checkpoint: PathBuf,
     /// A YuE2 GGUF the studio already has, read for its text tokenizer.
     pub tokenizer: PathBuf,
     /// The decoder adapter every render merges, frozen under the LoRA so it
@@ -364,13 +366,13 @@ fn path(value: &Path) -> OsString {
 
 /// The training stage's arguments: the prepared songs of `run`, trained by
 /// `recipe` into `output`, which the trainer wants new.
-fn train_args(models: &Path, companion: &Path, run: &Path, recipe: &Recipe, output: &Path) -> Vec<OsString> {
+fn train_args(checkpoint: &Path, companion: &Path, run: &Path, recipe: &Recipe, output: &Path) -> Vec<OsString> {
     let arg = |text: &str| OsString::from(text);
     let text = |value: &dyn ToString| OsString::from(value.to_string());
     let mut train = vec![
         arg("yue2-joint-train"),
         arg("--checkpoint"),
-        path(&models.join(TRAINING_FILES[0].file)),
+        path(checkpoint),
         arg("--companion"),
         path(companion),
         arg("--dataset"),
@@ -433,8 +435,8 @@ fn train_args(models: &Path, companion: &Path, run: &Path, recipe: &Recipe, outp
 /// trainer picks up the optimizer, the song order and the step count from
 /// `resume` and writes the new checkpoints into `output`. The recipe must be
 /// the one the run started with; the trainer refuses any other.
-pub fn continuation_stage(models: &Path, companion: &Path, run: &Path, recipe: &Recipe, output: &Path, resume: &Path) -> TrainingStage {
-    let mut args = train_args(models, companion, run, recipe, output);
+pub fn continuation_stage(checkpoint: &Path, companion: &Path, run: &Path, recipe: &Recipe, output: &Path, resume: &Path) -> TrainingStage {
+    let mut args = train_args(checkpoint, companion, run, recipe, output);
     args.extend([OsString::from("--resume"), path(resume)]);
     TrainingStage { id: "train", args }
 }
@@ -442,13 +444,30 @@ pub fn continuation_stage(models: &Path, companion: &Path, run: &Path, recipe: &
 /// The checkpoint a run can be continued from: the latest one that kept its
 /// optimizer state, with that state's file.
 pub fn resume_point(run: &Path) -> Option<(u32, PathBuf)> {
-    checkpoint_dirs(run)
-        .into_iter()
-        .filter_map(|(step, dir)| {
-            let state = dir.join("optimizer.resume");
-            state.is_file().then_some((step, state))
-        })
-        .max_by_key(|(step, _)| *step)
+    let mut checkpoints = checkpoint_dirs(run);
+    checkpoints.sort_by(|(step_a, dir_a), (step_b, dir_b)| step_b.cmp(step_a)
+        .then_with(|| newest(&dir_b.join("optimizer.resume")).cmp(&newest(&dir_a.join("optimizer.resume")))));
+    checkpoints.into_iter().find_map(|(step, dir)| {
+        let state = dir.join("optimizer.resume");
+        complete_resume_file(&state).then_some((step, state))
+    })
+}
+
+/// HOT-Step's v1–v3 resume records share a 44-byte header. Catch incomplete
+/// writes here without reading gigabytes of moments; the trainer checks the checksum.
+fn complete_resume_file(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut header = [0u8; 44];
+    if file.read_exact(&mut header).is_err() || &header[..8] != b"Y2RSUME1" {
+        return false;
+    }
+    let version = u32::from_le_bytes(header[8..12].try_into().unwrap());
+    let payload = u64::from_le_bytes(header[12..20].try_into().unwrap());
+    let metadata = u64::from_le_bytes(header[20..28].try_into().unwrap());
+    (1..=3).contains(&version) && (1..=(16u64 << 30)).contains(&payload) && metadata <= (16 << 20)
+        && header[20..28] == header[36..44]
+        && file.metadata().is_ok_and(|info| info.len() == 44 + metadata + payload)
 }
 
 /// Every `checkpoint-step<N>` folder of a run: the first training writes into
@@ -475,13 +494,13 @@ pub fn training_stages(inputs: &TrainingInputs) -> Vec<TrainingStage> {
     let arg = |text: &str| OsString::from(text);
     let model = |name: &str, file: &str| OsString::from(format!("{name}={}", models.join(file).display()));
     let recipe = &inputs.recipe;
-    let train = train_args(models, &inputs.companion, &inputs.run, recipe, &inputs.run.join("output"));
+    let train = train_args(&inputs.checkpoint, &inputs.companion, &inputs.run, recipe, &inputs.run.join("output"));
     let mut prepare = vec![
         arg("yue2-prepare-aitk"),
         arg("--legacy-manifest"),
         path(&manifest),
         arg("--checkpoint"),
-        path(&models.join(TRAINING_FILES[0].file)),
+        path(&inputs.checkpoint),
         arg("--tokenizer"),
         path(&inputs.tokenizer),
         arg("--output"),
@@ -730,12 +749,16 @@ mod tests {
             let dir = run.join(output).join(format!("checkpoint-step{step}"));
             std::fs::create_dir_all(&dir).unwrap();
             if state {
-                std::fs::write(dir.join("optimizer.resume"), b"state").unwrap();
+                std::fs::write(dir.join("optimizer.resume"), include_bytes!("../tests/fixtures/optimizer-v1.resume")).unwrap();
             }
             for file in ["native-ar.safetensors", "native-nar.safetensors"] {
                 std::fs::write(dir.join(file), b"w").unwrap();
             }
         }
+        let broken = run.join("output-2/checkpoint-step950");
+        std::fs::create_dir_all(&broken).unwrap();
+        let state = include_bytes!("../tests/fixtures/optimizer-v1.resume");
+        std::fs::write(broken.join("optimizer.resume"), &state[..state.len() - 1]).unwrap();
         let (step, state) = resume_point(&run).unwrap();
         assert_eq!(step, 900);
         assert!(state.ends_with("output-2/checkpoint-step900/optimizer.resume"));
@@ -749,7 +772,8 @@ mod tests {
         let run = scratch("joint-names");
         let dir = run.join("output").join("checkpoint-step200");
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["adapter.safetensors", "anm_yue2_joint_ar_step200.safetensors", "anm_yue2_joint_nar_step200.safetensors", "optimizer.resume"] {
+        std::fs::write(dir.join("optimizer.resume"), include_bytes!("../tests/fixtures/optimizer-v1.resume")).unwrap();
+        for name in ["adapter.safetensors", "anm_yue2_joint_ar_step200.safetensors", "anm_yue2_joint_nar_step200.safetensors"] {
             std::fs::write(dir.join(name), name.as_bytes()).unwrap();
         }
         let found = checkpoints(&run);
@@ -764,7 +788,7 @@ mod tests {
     #[test]
     fn a_continuation_trains_the_prepared_songs_into_a_new_output_from_the_state() {
         let recipe = Recipe { steps: 1400, target_kl: 0.0, ..Recipe::default() };
-        let stage = continuation_stage(Path::new("models"), Path::new("models/c.safetensors"), Path::new("run"), &recipe, Path::new("run/output-x"), Path::new("run/output/checkpoint-step1000/optimizer.resume"));
+        let stage = continuation_stage(Path::new("models/selected-base.safetensors"), Path::new("models/c.safetensors"), Path::new("run"), &recipe, Path::new("run/output-x"), Path::new("run/output/checkpoint-step1000/optimizer.resume"));
         let args: Vec<String> = stage.args.iter().map(|arg| arg.to_string_lossy().replace('\\', "/")).collect();
         let after = |flag: &str| args[args.iter().position(|arg| arg == flag).unwrap() + 1].clone();
         assert_eq!(stage.id, "train");
@@ -849,6 +873,7 @@ mod tests {
         let inputs = TrainingInputs {
             audio: "a".into(),
             models: "m".into(),
+            checkpoint: "alternate/selected.safetensors".into(),
             tokenizer: "t.gguf".into(),
             companion: "c.safetensors".into(),
             run: "r".into(),
@@ -862,6 +887,9 @@ mod tests {
         let args = |stage: &TrainingStage| -> Vec<String> { stage.args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect() };
         assert!(args(&stages[0]).windows(2).any(|pair| pair == ["--loudness-lufs", "0"]));
         let train = args(&stages[4]);
+        for stage in &stages[3..] {
+            assert!(args(stage).windows(2).any(|pair| pair == ["--checkpoint", "alternate/selected.safetensors"]));
+        }
         for pair in [["--optimizer", "adamw-lm"], ["--lr", "1e-4"], ["--grad-accum", "4"], ["--warmup", "6"], ["--ar-targets", "base"], ["--cursor-weight", "0"], ["--lokr-dim", "128"], ["--nar-crop-frames", "1500"], ["--steps", "200"], ["--save-every", "20"], ["--companion", "c.safetensors"]] {
             assert!(train.windows(2).any(|window| window == pair), "{pair:?}");
         }

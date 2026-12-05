@@ -40,6 +40,23 @@ pub struct AuthenticatedOpenRouterRequest {
     pub api_key: String,
 }
 
+pub type OpenRouterMusicStreamRequest = AuthenticatedOpenRouterRequest;
+
+/// The provider's status, alongside the existing message shown by the service.
+#[derive(Debug)]
+pub(crate) struct HttpFailure {
+    pub(crate) status: reqwest::StatusCode,
+    pub(crate) message: String,
+}
+
+impl std::fmt::Display for HttpFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for HttpFailure {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Base64AudioInput<'a> {
     /// Ask for per-segment and per-word times.
@@ -299,7 +316,16 @@ pub fn request_for(
         Capability::SpeechToText => bail!(
             "use stt_request_for with base64 audio; a text prompt is not a valid OpenRouter transcription input"
         ),
-        Capability::MusicGeneration => bail!("music is generated locally by YuE2, never through OpenRouter"),
+        Capability::MusicGeneration => (
+            CHAT_COMPLETIONS_PATH,
+            json!({
+                "model": model.id,
+                "messages": [{ "role": "user", "content": prompt }],
+                "stream": true,
+                "modalities": ["text", "audio"],
+                "audio": { "format": "wav" },
+            }),
+        ),
     };
 
     Ok(OpenRouterRequest {
@@ -307,6 +333,60 @@ pub fn request_for(
         path,
         body,
     })
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MusicOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_p: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+}
+
+fn music_request_with_options(
+    catalog: &CapabilityCatalog,
+    model_id: &str,
+    prompt: &str,
+    options: &MusicOptions,
+) -> Result<OpenRouterRequest> {
+    let model = catalog.selected(Capability::MusicGeneration, model_id)?;
+    let mut request = request_for(catalog, Capability::MusicGeneration, model_id, prompt)?;
+    if options.temperature.is_some_and(|value| !(0.0..=2.0).contains(&value)) {
+        bail!("OpenRouter temperature must be between 0 and 2");
+    }
+    if options.top_p.is_some_and(|value| !(0.0..=1.0).contains(&value)) {
+        bail!("OpenRouter top_p must be between 0 and 1");
+    }
+    if options.max_tokens == Some(0) {
+        bail!("OpenRouter max_tokens must be at least 1");
+    }
+    let Value::Object(parameters) = serde_json::to_value(options)? else {
+        unreachable!("OpenRouter music options serialize as an object");
+    };
+    for (name, value) in parameters {
+        if !model.supported_parameters.contains(&name) {
+            bail!("OpenRouter music model {} does not advertise {name}", model.id);
+        }
+        request.body[name] = value;
+    }
+    Ok(request)
+}
+
+/// Builds the documented OpenRouter streaming chat request for a catalog
+/// verified music model. The caller must attach this key as a Bearer token and
+/// consume SSE audio chunks; this adapter never starts a paid generation.
+pub fn music_stream_request_for(
+    catalog: &CapabilityCatalog,
+    model_id: &str,
+    prompt: &str,
+    options: &MusicOptions,
+) -> Result<OpenRouterMusicStreamRequest> {
+    authenticated_request_for(music_request_with_options(catalog, model_id, prompt, options)?)
 }
 
 /// Add the locally-held credential to an already catalog-validated request.
@@ -420,7 +500,20 @@ fn infer_capabilities(model: &RemoteModel) -> Vec<Capability> {
     if input.contains("text") && output.contains("image") {
         capabilities.push(Capability::CoverArt);
     }
+    // Generic audio is insufficient: it may mean TTS. OpenRouter's models API
+    // exposes the needed product evidence in title/description for models such
+    // as music generators, while the streaming endpoint remains common.
+    if input.contains("text") && output.contains("audio") && music_evidence(model) {
+        capabilities.push(Capability::MusicGeneration);
+    }
     capabilities
+}
+
+fn music_evidence(model: &RemoteModel) -> bool {
+    let text = format!("{} {}", model.name, model.description.as_deref().unwrap_or_default()).to_ascii_lowercase();
+    ["music generation", "music generator", "generate music", "full-length song", "full length song", "songs", "song generation"]
+        .iter()
+        .any(|needle| text.contains(needle))
 }
 
 fn normalized(values: Vec<String>) -> Vec<String> {
@@ -482,6 +575,46 @@ mod tests {
         assert_eq!(catalog.models_for(Capability::PromptEnhancement).count(), 1);
         assert_eq!(catalog.models_for(Capability::SpeechToText).count(), 1);
         assert_eq!(catalog.models_for(Capability::CoverArt).count(), 1);
+        assert_eq!(catalog.models_for(Capability::MusicGeneration).count(), 1);
+    }
+
+    #[test]
+    fn music_request_uses_documented_streaming_chat_shape() {
+        let catalog = CapabilityCatalog::parse(r#"{"data":[{"id":"catalog/music","name":"Song creator","description":"Music generation for full-length songs","architecture":{"input_modalities":["text"],"output_modalities":["audio"]}}]}"#).unwrap();
+        let request = request_for(&catalog, Capability::MusicGeneration, "catalog/music", "dream pop").unwrap();
+        assert_eq!(request.path, CHAT_COMPLETIONS_PATH);
+        assert_eq!(request.body["stream"], true);
+        assert_eq!(request.body["modalities"], json!(["text", "audio"]));
+    }
+
+    #[test]
+    fn music_request_uses_only_advertised_options_and_keeps_old_wire_shape() {
+        let catalog = CapabilityCatalog::parse(r#"{"data":[{"id":"catalog/music","name":"Song creator","description":"Music generation for full-length songs","architecture":{"input_modalities":["text"],"output_modalities":["audio"]},"supported_parameters":["seed","temperature","top_p","max_tokens","response_format"]}]}"#).unwrap();
+        let defaults = MusicOptions::default();
+        let old = request_for(&catalog, Capability::MusicGeneration, "catalog/music", "dream pop").unwrap();
+        let plain = music_request_with_options(&catalog, "catalog/music", "dream pop", &defaults).unwrap();
+        assert_eq!(plain.body, old.body);
+
+        let settings = MusicOptions { seed: Some(0), temperature: Some(0.0), top_p: Some(0.85), max_tokens: Some(4096) };
+        let request = music_request_with_options(&catalog, "catalog/music", "dream pop", &settings).unwrap();
+        assert_eq!(request.body["seed"], 0);
+        assert_eq!(request.body["temperature"], 0.0);
+        assert_eq!(request.body["top_p"], 0.85);
+        assert_eq!(request.body["max_tokens"], 4096);
+        assert_eq!(request.body["audio"], json!({"format":"wav"}));
+        assert!(request.body.get("response_format").is_none());
+
+        let invalid = MusicOptions { temperature: Some(2.01), ..defaults.clone() };
+        assert!(music_request_with_options(&catalog, "catalog/music", "dream pop", &invalid).is_err());
+        let mut changed = catalog;
+        changed.models[0].supported_parameters.retain(|name| name != "seed");
+        assert!(music_request_with_options(&changed, "catalog/music", "dream pop", &settings).unwrap_err().to_string().contains("does not advertise seed"));
+        assert!(music_request_with_options(&changed, "catalog/music", "dream pop", &defaults).is_ok());
+    }
+
+    #[test]
+    fn audio_only_tts_is_not_music() {
+        let catalog = CapabilityCatalog::parse(r#"{"data":[{"id":"catalog/tts","name":"Voice TTS","description":"Natural speech synthesis","architecture":{"input_modalities":["text"],"output_modalities":["audio"]}}]}"#).unwrap();
         assert_eq!(catalog.models_for(Capability::MusicGeneration).count(), 0);
     }
 

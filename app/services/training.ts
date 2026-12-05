@@ -63,6 +63,15 @@ export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupt
 
 export interface TrainingRun {
   id: string;
+  rvc_voice_id?: string;
+  /** The finished voice was trained but not installed: why. */
+  install_error?: { code: string; error: string } | null;
+  trainer?: { id: string; version: string; generation: string | null; optimizer_format: string; weights_revision: string };
+  training_base?: { id: string; checkpoint_sha256: string; companion_sha256: string };
+  rvc_checkpoint_ready?: boolean;
+  rvc_best_checkpoint?: { step: number; mel: number };
+  engine?: string;
+  output_adapter?: string;
   dataset_id: string;
   dataset_name: string;
   name: string;
@@ -108,6 +117,12 @@ export function stepsDone(lastStep: number | undefined, part: TrainingRun['step_
 export interface TrainingState {
   pack: PackFile[];
   pack_ready: boolean;
+  trainer_weights_ready?: boolean;
+  training_shared_weights_ready?: boolean;
+  training_bases?: { id: string; label: string; bytes: number; installed: boolean; note: string }[];
+  training_base_download?: TrainingState['download'];
+  training_own_base_folder?: string;
+  trainers?: { id: string; label: string; version: string; bytes: number; installed: boolean; installed_version?: string | null }[];
   /** The vocal separator the previous recipe's lyric timing needs. */
   separator_ready: boolean;
   recipe_defaults: Recipe;
@@ -117,17 +132,17 @@ export interface TrainingState {
   /** Whether this machine's card runs the trainer: an NVIDIA card whose driver runs CUDA 13. */
   card_trains: boolean;
   /** What the card lacks for the trainer: no CUDA card at all, or a driver or card that runs CUDA 12 only. */
-  card_needs?: 'nvidia' | 'driver' | null;
+  card_needs?: 'nvidia' | 'driver' | 'architecture' | null;
   /** The oldest NVIDIA driver the trainer's CUDA 13 runs on. */
   trainer_driver?: number;
   /** What a song's style field holds for this engine: a short style, or a structured caption. */
   item_style: 'style' | 'caption';
-  download: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string | null } | null;
+  download: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string | null; manual_archive?: RuntimeArchive } | null;
   /** The optional pack that describes songs by ear. */
   listen?: {
     pack: PackFile[];
     ready: boolean;
-    download: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string | null } | null;
+    download: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string | null; manual_archive?: RuntimeArchive } | null;
   };
   /** The dataset preparation in progress or the last one. */
   prepare: PrepareStatus | null;
@@ -136,13 +151,16 @@ export interface TrainingState {
   active: string | null;
 }
 
+import type { RuntimeArchive } from '../components/ManualDownloads';
+import { formatSize } from './fileSize';
+import { ApiError } from './rvcVoices';
 import { SELF_READ } from './studioQueries';
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(body?.error || `Training: HTTP ${response.status}`);
+  if (!response.ok) throw new ApiError(body?.error || `Training: HTTP ${response.status}`, typeof body?.code === 'string' ? body.code : null, response.status);
   return body as T;
 }
 
@@ -154,6 +172,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const fetchTraining = () => call<TrainingState>('/v1/training', { headers: SELF_READ });
 export const installTrainingPack = () => call<void>('/v1/training/pack/install', { method: 'POST' });
+export const cancelListenPack = () => call<void>('/v1/training/listen/cancel', { method: 'POST' });
 export const installListenPack = () => call<void>('/v1/training/listen/install', { method: 'POST' });
 export const cancelTrainingPack = () => call<void>('/v1/training/pack/cancel', { method: 'POST' });
 
@@ -186,14 +205,49 @@ export const updateItem = (id: string, item: string, patch: Partial<Pick<Dataset
   call<Dataset>(`/v1/training/datasets/${id}/items/${item}`, json('PATCH', patch));
 export const deleteItem = (id: string, item: string) => call<Dataset>(`/v1/training/datasets/${id}/items/${item}`, { method: 'DELETE' });
 
-export const startRun = (datasetId: string, name: string, recipe: Recipe) => call<TrainingRun>('/v1/training/runs', json('POST', { dataset_id: datasetId, name, recipe }));
+export const startRun = (datasetId: string, name: string, recipe: Recipe, trainerId?: string, baseId?: string) =>
+  call<TrainingRun>('/v1/training/runs', json('POST', { dataset_id: datasetId, name, recipe, trainer_id: trainerId, base_id: baseId }));
+export const installTrainingBase = (baseId: string) =>
+  call<{ started: boolean }>(`/v1/training/bases/${encodeURIComponent(baseId)}/install`, { method: 'POST' });
+export const cancelTrainingBase = () =>
+  call<{ cancelled: boolean }>('/v1/training/bases/cancel', { method: 'POST' });
+export interface RvcBurnStatus {
+  ready: boolean; cuda: boolean; missing: string[]; folder: string;
+  installable: boolean; missing_bytes: number; install_reason: string | null;
+  download: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string | null } | null;
+}
+export interface RvcBurnSettings { epochs: number; batch_size: number; learning_rate: number }
+export const getRvcBurnTraining = () => call<RvcBurnStatus>('/v1/training/rvc-burn', { headers: SELF_READ });
+export const installRvcBurnRuntime = () => call<{ started: boolean }>('/v1/training/rvc-burn/setup', { method: 'POST' });
+export const cancelRvcBurnRuntime = () => call<RvcBurnStatus>('/v1/training/rvc-burn/setup', { method: 'DELETE' });
+export const startRvcBurnTraining = (datasetId: string, name: string, settings: RvcBurnSettings) =>
+  call<TrainingRun>('/v1/training/rvc-burn', json('POST', { dataset_id: datasetId, name, settings }));
+export const installRvcBurnVoice = (runId: string) =>
+  call<{ id: string }>(`/v1/training/rvc-burn/${encodeURIComponent(runId)}/install`, { method: 'POST' });
+export interface Sa3TrainingStatus {
+  cuda: boolean;
+  installable: boolean;
+  ready: boolean;
+  installing: boolean;
+  missing_bytes: number;
+  download?: { downloaded_bytes: number; total_bytes: number; error?: string; done: boolean };
+}
+
+export type Sa3TrainingSettings = { steps: number; rank: number; alpha: number; learning_rate: number; duration_seconds: number; seed: number };
+export type HotStepTrainingTarget = 'sa3' | 'heartmula';
+export const fetchSa3Training = (target: HotStepTrainingTarget) => call<Sa3TrainingStatus>(`/v1/training/hotstep-${target}`, { headers: SELF_READ });
+export const installSa3Training = (target: HotStepTrainingTarget) => call<unknown>(`/v1/training/hotstep-${target}/install`, { method: 'POST' });
+export const startSa3Training = (target: HotStepTrainingTarget, datasetId: string, name: string, settings: Sa3TrainingSettings) =>
+  call<TrainingRun>(`/v1/training/hotstep-${target}`, json('POST', { dataset_id: datasetId, name, settings }));
 export const cancelRun = (id: string) => call<void>(`/v1/training/runs/${id}/cancel`, { method: 'POST' });
 export const continueRun = (id: string, steps: number) => call<TrainingRun>(`/v1/training/runs/${id}/continue`, json('POST', { steps }));
 export const deleteRun = (id: string) => call<void>(`/v1/training/runs/${id}`, { method: 'DELETE' });
+export const listenCheckpoints = (id: string) =>
+  call<{ playlist_id: string }>(`/v1/training/runs/${encodeURIComponent(id)}/checkpoints/listen`, { method: 'POST' });
 export const installCheckpoint = (id: string, step: number, name?: string) =>
   call<{ id: string }>(`/v1/training/runs/${id}/checkpoints/${step}/install`, json('POST', { name }));
 
-export const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+export const downloadSize = formatSize;
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** Has the writing assistant write a song's structured caption, for engines that train on one. */
@@ -205,6 +259,7 @@ export type Fill = 'none' | 'missing' | 'all';
 export interface PrepareRequest {
   items?: string[];
   lyrics: Fill;
+  skip_asr?: boolean;
   style: Fill;
   language?: string;
   /** Start this run once every song is ready. */
@@ -238,7 +293,7 @@ export const prepareDataset = (id: string, request: PrepareRequest) => call<Prep
 export const takeAsIs = (id: string, items?: string[]) => call<Dataset>(`/v1/training/datasets/${id}/take-as-is`, json('POST', { items }));
 export const cancelPrepare = () => call<void>('/v1/training/prepare/cancel', { method: 'POST' });
 /** Starts this run once the preparation at work is done, or no run with null. */
-export const setTrainAfter = (train: { name: string; recipe: Recipe } | null) => call<void>('/v1/training/prepare/train-after', json('POST', { train }));
+export const setTrainAfter = (train: { name: string; recipe: Recipe; base_id?: string } | null) => call<void>('/v1/training/prepare/train-after', json('POST', { train }));
 
 /** A file picked or dropped, with the folder it came from inside what was chosen. */
 export interface PickedFile {

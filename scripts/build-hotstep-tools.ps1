@@ -5,7 +5,8 @@ param(
     [ValidateSet('universal', 'sm_89')]
     [string]$CudaArchitecture = 'universal',
     [ValidateSet('cuda13', 'cuda12', 'cpu')]
-    [string]$Build = 'cuda13'
+    [string]$Build = 'cuda13',
+    [switch]$Cuda12TrainerBackend
 )
 
 # Builds HOT-Step's tools at the pinned commit.
@@ -16,6 +17,7 @@ param(
 #     to MIDI both download into one folder; and the captioner's own asset.
 #   cuda12: the transcriber alone on CUDA 12.9 (MSVC 14.44), for the cards and
 #     drivers CUDA 13 has no code for.
+#     With -Cuda12TrainerBackend, only the trainer-plugin DLL is rebuilt and archived.
 #   cpu: the transcriber alone without CUDA, for machines without an NVIDIA card.
 # Its ggml carries HOT-Step's patches, so it never shares a folder with the engine's.
 
@@ -41,6 +43,7 @@ function Get-VcVars64 {
     return $vcvars
 }
 
+if ($Cuda12TrainerBackend -and $Build -ne 'cuda12') { throw 'Cuda12TrainerBackend requires -Build cuda12.' }
 $cuda12Root = 'D:\Projects\_tools\cuda-12.9'
 if ($Build -eq 'cuda13' -and -not (Get-Command nvcc -ErrorAction SilentlyContinue)) { throw 'The trainer is CUDA only: nvcc is required.' }
 if ($Build -eq 'cuda12' -and -not (Test-Path (Join-Path $cuda12Root 'bin\nvcc.exe'))) { throw "CUDA 12.9 is not at $cuda12Root." }
@@ -58,6 +61,14 @@ if ($LASTEXITCODE -ne 0) { throw "Could not check out HOT-Step-CPP commit $($sou
 # build tree to configure.
 git -C $worktree submodule update --init --recursive engine/ggml engine/vendor/vst3sdk
 if ($LASTEXITCODE -ne 0) { throw 'Could not initialise the HOT-Step submodules.' }
+$ggml = Join-Path $worktree 'engine/ggml'
+$cpuPatch = Join-Path $PSScriptRoot 'hotstep-ggml-xcr0.patch'
+git -C $ggml apply --reverse --check $cpuPatch 2>$null
+if ($LASTEXITCODE -ne 0) {
+    git -C $ggml apply $cpuPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply HOT-ggml XCR0 detection.' }
+}
+$cpuPatchHash = (Get-FileHash -LiteralPath $cpuPatch -Algorithm SHA256).Hash.ToLowerInvariant()
 
 # Both tools load each ggml backend as a library, with a build of ggml-cpu for
 # every processor generation: without the CUDA runtime, on a card the build has
@@ -67,7 +78,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not initialise the HOT-Step submodules.'
 # 91e92a8a alike), and the trainer computes on CUDA. Machine code for every
 # card, no PTX; no NCCL. tinyBLAS and CUDA graphs are on, as llama.cpp ships
 # them: standalone ggml leaves both off.
-$common = '-DGGML_VULKAN=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DGGML_LLAMAFILE=ON -DGGML_CUDA_GRAPHS=ON'
+$ccache = if (Get-Command ccache -ErrorAction SilentlyContinue) { '-DGGML_CCACHE=ON' } else { '-DGGML_CCACHE=OFF' }
+$common = "-DGGML_VULKAN=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF $ccache -DGGML_LLAMAFILE=ON -DGGML_CUDA_GRAPHS=ON"
 switch ($Build) {
     'cuda13' {
         # BF16 training needs Ampere or newer; transcription runs on Turing too.
@@ -76,7 +88,8 @@ switch ($Build) {
             'sm_89' { '89-real' }
         }
         $flags = "-DGGML_CUDA=ON -DGGML_CUDA_NCCL=OFF `"-DCMAKE_CUDA_ARCHITECTURES=$architectures`""
-        $setup = "call `"$(Get-VcVars64)`" >nul"
+        # CUDA 13.3 cudafe++ fails with MSVC 14.52; use the same supported compiler as CUDA 12.9.
+        $setup = "call `"$(Get-VcVars64)`" -vcvars_ver=14.44 >nul"
         $tools = @($source.target, $midi.target, 'ace-caption')
         $buildDirectory = "build-tools-$CudaArchitecture"
     }
@@ -85,6 +98,11 @@ switch ($Build) {
         $setup = "call `"$(Get-VcVars64)`" -vcvars_ver=14.44 >nul && set `"CUDA_PATH=$cuda12Root`" && set `"PATH=$cuda12Root\bin;!PATH!`""
         $tools = @($midi.target)
         $buildDirectory = 'build-midi-cuda12'
+        if ($Cuda12TrainerBackend) {
+            $flags = $flags.Replace($midi.cuda12_architectures, $source.cuda_architectures)
+            $tools = @()
+            $buildDirectory = 'build-trainer-backend-cuda12'
+        }
     }
     'cpu' {
         $flags = '-DGGML_CUDA=OFF'
@@ -104,7 +122,7 @@ $ninja = Get-Content -Raw (Join-Path $worktree "$($source.source_dir)\$buildDire
 $variants = [regex]::Matches($ninja, '(?m)^build (ggml-cpu-[a-z0-9_]+): phony') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 if ($variants.Count -eq 0) { throw 'The configured build has no processor variants of ggml-cpu.' }
 $cudaTarget = if ($Build -eq 'cpu') { '' } else { 'ggml-cuda' }
-$targets = "$($tools -join ' ') $cudaTarget $($variants -join ' ')"
+$targets = if ($Cuda12TrainerBackend) { $cudaTarget } else { "$($tools -join ' ') $cudaTarget $($variants -join ' ')" }
 $command = "$setup && set `"VSLANG=1033`" && cmake --build `"$buildDirectory`" --target $targets --parallel 8"
 Push-Location (Join-Path $worktree $source.source_dir)
 try { & cmd.exe /d /v:on /s /c $command | Out-Host } finally { Pop-Location }
@@ -114,6 +132,18 @@ $binDirectory = Join-Path $worktree "$($source.source_dir)\$buildDirectory"
 
 $output = [System.IO.Path]::GetFullPath($OutputDirectory)
 if ($output -eq [System.IO.Path]::GetPathRoot($output)) { throw 'OutputDirectory must be a specific child directory, not a drive root.' }
+if ($Cuda12TrainerBackend) {
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+    $backend = Join-Path $binDirectory 'ggml-cuda.dll'
+    $archive = Join-Path $output $source.cuda12_backend_asset
+    if (-not (Test-Path -LiteralPath $backend -PathType Leaf)) { throw "The build completed without $backend." }
+    $license = Join-Path $ggml 'LICENSE'
+    $cudaLicense = Join-Path $output 'CUDA-LICENSE.txt'
+    Copy-Item -LiteralPath (Join-Path $cuda12Root 'LICENSE') -Destination $cudaLicense
+    Compress-Archive -LiteralPath @($backend, $license, $cudaLicense) -DestinationPath $archive -Force
+    [pscustomobject]@{ zip = $archive; bytes = (Get-Item $archive).Length; sha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant(); commit = $source.commit } | ConvertTo-Json -Compress
+    return
+}
 if (Test-Path $output) { Remove-Item -Recurse -Force $output }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $shipped = @{ $source.target = $source.shipped_as; $midi.target = $midi.shipped_as; 'ace-caption' = 'ace-caption.exe' }
@@ -124,8 +154,13 @@ foreach ($tool in $tools) {
 }
 Get-ChildItem -Path $binDirectory -Filter 'ggml*.dll' -File | Copy-Item -Destination $output -Force
 Copy-Item (Join-Path $worktree "$($source.source_dir)\LICENSE") (Join-Path $output 'LICENSE-HOT-Step.txt') -Force
+Copy-Item (Join-Path $ggml 'LICENSE') (Join-Path $output 'LICENSE-ggml.txt') -Force
+if ($Build -eq 'cuda13') {
+    $toolkitRoot = Split-Path -Parent (Split-Path -Parent (Get-Command nvcc -CommandType Application).Source)
+    Copy-Item (Join-Path $toolkitRoot 'LICENSE') (Join-Path $output 'CUDA-LICENSE.txt') -Force
+}
 
-$stamp = [pscustomobject]@{ commit = $source.commit; build = $Build; cuda_architecture = $CudaArchitecture; runtimes = @($tools | ForEach-Object { $shipped[$_] }) }
+$stamp = [pscustomobject]@{ commit = $source.commit; ggml_cpu_patch_sha256 = $cpuPatchHash; build = $Build; cuda_architecture = $CudaArchitecture; runtimes = @($tools | ForEach-Object { $shipped[$_] }) }
 [System.IO.File]::WriteAllText((Join-Path $output 'runtime.json'), ($stamp | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 
 $assetName = switch ($Build) { 'cuda13' { $source.asset } 'cuda12' { $midi.cuda12_asset } 'cpu' { $midi.cpu_asset } }
@@ -144,7 +179,9 @@ if ($Build -eq 'cuda13') {
     Copy-Item $caption $captioner -Force
     Get-ChildItem -Path $binDirectory -Filter 'ggml*.dll' -File | Where-Object { $_.Name -ne 'ggml-cuda.dll' } | Copy-Item -Destination $captioner -Force
     Copy-Item (Join-Path $worktree "$($source.source_dir)\LICENSE") (Join-Path $captioner 'LICENSE-HOT-Step.txt') -Force
-    $captionZip = Join-Path (Split-Path -Parent $output) 'ace-caption-windows-x64.zip'
+    Copy-Item (Join-Path $ggml 'LICENSE') (Join-Path $captioner 'LICENSE-ggml.txt') -Force
+    Copy-Item (Join-Path $output 'runtime.json') $captioner
+    $captionZip = Join-Path (Split-Path -Parent $output) $source.caption_asset
     if (Test-Path $captionZip) { Remove-Item -Force $captionZip }
     Compress-Archive -Path "$captioner\*" -DestinationPath $captionZip -Force
     [pscustomobject]@{ zip = $captionZip; bytes = (Get-Item $captionZip).Length; sha256 = (Get-FileHash $captionZip -Algorithm SHA256).Hash.ToLowerInvariant(); commit = $source.commit } | ConvertTo-Json -Compress

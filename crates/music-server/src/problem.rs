@@ -53,10 +53,10 @@ async fn report_of(state: &AppState, request: ProblemRequest) -> Result<ProblemR
         "question" => ProblemKind::Question,
         other => return Err((StatusCode::BAD_REQUEST, json!({ "code": "field", "field": format!("kind: {other} is not bug, idea or question") }))),
     };
-    let set = state.selected_profile_id.read().await.clone();
-    let models = match set {
+    let selection = state.model_selection.read().await.clone();
+    let models = match selection.profile_id {
         Some(set) => Some(set),
-        None => state.selected_component_ids.read().await.as_ref().map(|ids| ids.join(", ")),
+        None => selection.component_ids.as_ref().map(|ids| ids.join(", ")),
     };
     let log = if request.attach_log { Some(engine_log_tail(state)) } else { None };
     let given = |text: String| Some(text.trim().to_string()).filter(|text| !text.is_empty());
@@ -66,7 +66,17 @@ async fn report_of(state: &AppState, request: ProblemRequest) -> Result<ProblemR
 /// The engine log's last lines without the text of any song, keys masked; the hub client cleans paths, addresses and
 /// ids before it leaves.
 fn engine_log_tail(state: &AppState) -> String {
-    let lines = state.engine_log.lines().unwrap_or_else(|| music_engine::yue_server::startup_log_tail(LOG_LINES));
+    let disk = music_engine::yue_server::startup_log_tail(LOG_LINES);
+    let lines = match state.engine_log.lines() {
+        Some(mut live) => {
+            // After a restart the new process's SSE ring omits the supervisor's crash record.
+            if let Some(fault) = disk.iter().rev().find(|line| line.starts_with("[studio] engine crash: ")) {
+                live.push(fault.clone());
+            }
+            live
+        }
+        None => disk,
+    };
     let lines = without_request_text(&lines);
     let tail = &lines[lines.len().saturating_sub(LOG_LINES)..];
     crate::studio_log::masked(&tail.join("\n"))

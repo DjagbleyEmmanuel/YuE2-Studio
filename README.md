@@ -7,7 +7,7 @@
 
 # YuE2 Studio
 
-**Full songs with an editable score, generated on your own GPU. One executable — no Python, no Node.js, no launcher.**
+**Create songs with YuE2, ACE-Step and MiniMax. Bring your tracks into one library and compare takes made with different engines.**
 
 [![Project page](https://img.shields.io/badge/Project_page-timoncool.github.io-7c3aed?style=for-the-badge)](https://timoncool.github.io/YuE2-Studio/)
 [![Download](https://img.shields.io/badge/Download-Windows_x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/timoncool/YuE2-Studio/releases/latest)
@@ -18,22 +18,17 @@
 [![Last commit](https://img.shields.io/github/last-commit/timoncool/YuE2-Studio?style=flat-square)](https://github.com/timoncool/YuE2-Studio/commits/main)
 [![Downloads](https://img.shields.io/github/downloads/timoncool/YuE2-Studio/total?style=flat-square)](https://github.com/timoncool/YuE2-Studio/releases)
 
-**English** · [Русский](https://timoncool.github.io/YuE2-Studio/ru.html) · [中文](https://timoncool.github.io/YuE2-Studio/zh.html) · [日本語](https://timoncool.github.io/YuE2-Studio/ja.html) · [한국어](https://timoncool.github.io/YuE2-Studio/ko.html) · [Português](https://timoncool.github.io/YuE2-Studio/pt.html)
+**English** · [Русский](https://timoncool.github.io/YuE2-Studio/ru.html) · [中文](https://timoncool.github.io/YuE2-Studio/zh.html) · [日本語](https://timoncool.github.io/YuE2-Studio/ja.html) · [한국어](https://timoncool.github.io/YuE2-Studio/ko.html) · [Português](https://timoncool.github.io/YuE2-Studio/pt.html) · [Magyar](https://timoncool.github.io/YuE2-Studio/hu.html) ([README](README.hu.md))
 
 ![YuE2 Studio](docs/screenshots/en-01-create.png)
 
 </div>
 
-YuE2 Studio is a desktop studio for **YuE2**, the open song model from M-A-P that writes a
-score before it sings. Describe a style, write the lyrics, and the model composes a melody
-with chords as sheet music, then performs it as a full song with vocals. The score comes
-back with the track: read it, edit it, and render the same composition again with a
-different sound. Windows installer with auto-update or a portable folder, runs offline on
-an NVIDIA card with 6 GB of VRAM or more; AMD and Intel cards through Vulkan are experimental.
+Choose the model and engine in **Create**. With **YuE2**, describe a style and write the lyrics to get a song with an editable score. Change the melody or chords and render another take. You can also use native **ACE-Step** and **MiniMax Music 3**, choose a supported alternative engine, or generate with a music model from **OpenRouter**.
 
-It is built on [yue2.cpp](https://github.com/ServeurpersoCom/yue2.cpp), the native C++/CUDA
-port of YuE2. The studio around it is Rust and React in a Tauri window — nothing in the
-runtime path is Python.
+Songs from the older studios can join the same library with their playlists. Listen to the original recording, compare takes or try a different singing voice with RVC. Local engines run on your computer after their components and weights have been downloaded. On Windows, choose the installer with automatic updates or the portable package. [Import your existing library](guides/en/getting-started.md#bring-your-ace-step-or-minimax-library-into-yue2) · [GPU measurements](#how-fast-is-it)
+
+**Guides:** [Get started](guides/en/getting-started.md) · [Create and edit music](guides/en/creating-music.md) · [Models and runtimes](guides/en/models-and-runtimes.md) · [MCP and development](guides/en/automation-and-development.md) · [Screenshots and samples](guides/en/showcase.md) · [Community](guides/en/community.md)
 
 ## For AI agents
 
@@ -52,201 +47,79 @@ Code, save [docs/mcp-skill.md](docs/mcp-skill.md) as `~/.claude/skills/yue2-stud
 
 ## What you can do
 
-- **A player of its own** — a ten-band equalizer on Winamp's frequencies with its presets,
-  your own and .EQF files; a MilkDrop visualiser with hundreds of presets, a spectrum in ten
-  looks, a black hole with its disk of light that brightens and tilts with the song, or a flight
-  through a tunnel that jumps on the loud notes, over the studio, fullscreen or in its own window; and a Winamp mode that turns the whole
-  window into a skinned Winamp 2 whose windows move apart, dock and resize — the original skin
-  and ten more included, sharp at any scale, the Winamp Skin Museum one click away,
-  Ctrl+M to switch. The song, its place and the equalizer carry over both ways.
-- **Save as, and a Files panel** — songs, stems, MIDI, lyric sheets, scores and videos are
-  saved where you say, in Windows' own Save dialog, and the Files panel shows each save.
-- **A proxy for the whole studio** — HTTP, HTTPS, SOCKS5 or SOCKS4, with a login: model
-  downloads, Hugging Face, OpenRouter and updates go through it.
-- **Models on another disk** — the setup screen and Settings show where the downloads are kept
-  and how much room that disk has; one button moves the model sets, LoRAs, the stem separator,
-  karaoke, the assistant's models, the trainer and Audio to MIDI to another folder, leaving a link
-  so everything that shares them keeps working. Songs and datasets stay. One more button brings
-  them back.
-- **Full songs from a style and lyrics** — up to ten minutes, in the languages the model
-  sings. In Russian a stress mark (the combining acute U+0301, Alt+0769 on Windows) after a
-  vowel moves the sung stress to it, as Ruach Studio documents. On an RTX 4090 with the Q8_0 set a 3:38 song renders in about 46 seconds.
-- **Songs one by one** — ask for several songs at once and each lands in the library as soon as
-  it is finished, ready to play while the rest are still made; a stopped request keeps the songs
-  it finished.
-- **Read and edit the score** — the model writes its composition in ABC notation first; the
-  studio engraves it as sheet music. Edit the notes, tempo or key and create again: the
-  composition stays, the performance changes. Or switch to melody-only, or no score at all.
-- **Compose the score first** — write only the score from the style and lyrics, without
-  singing it (the studio's take on yue2.cpp's `yue-plan`), read and fix it, then create.
-- **Covers** — SheetSage2 listens to a recording and writes its melody as a score; YuE2
-  then sings that melody in your style. The words have to fit the melody: the original
-  lyrics work best, new ones need the same syllables line by line with the stresses on
-  the same notes, or the singing drifts off the tune — lines stretch, pause and slide into
-  the wrong section. Transcription mistakes carry into the cover too. A track from your
-  library can be transcribed from its menu.
-- **Exact replay** — every track keeps its request and its audio codes, so it can be
-  re-rendered bit for bit, or re-rendered with other steps, a new sound seed, several
-  variations, or another output format, without composing again.
-- **110 ready examples** — the style/lyrics/score sets that ship with yue2.cpp, covers
-  included, one click to load.
-- **Every engine setting** — all seven sampling knobs (temperature, top-p, top-k,
-  repetition penalty and its window, minimum and maximum tokens) for the score and for the
-  audio codes, flow-matching steps, guidance, both seeds, lossless FLAC or MP3. Prompts open and save as JSON or YAML in the engine's own request
-  format, so they move freely between the studio, the yue2.cpp WebUI and `yue-synth`.
-- **Structured song writing** — build a style from its musical fields and arrange lyrics in editable sections, while keeping the plain text editable. Give the writing assistant a language, a target of 8–32 lines and additional instructions.
-- **Song and render controls** — voice and tempo fields; section, line/stanza and text-case tools; Keep/Words lyric preservation and exact checkpoint tokens; batch score-plan selection and chord mirroring in repeated sections. Edit scores with MIDI grid and octave controls. Transpose generation by −24 to +24 semitones, render vocals only through native HT-Demucs as MP3 or 32-bit WAV, and switch each LoRA on or off with weights from −10 to +10.
-- **A writing assistant** — a local Gemma model or OpenRouter writes the style and lyrics
-  from an idea and edits the score on request; or pick your connected agent (MCP) and it
-  writes instead. Lyrics you wrote yourself get their section tags with one button, the
-  words exactly as you wrote them.
-- **Word-level karaoke** — enhanced LRC with a timestamp on every word, aligned by Parakeet
-  or Whisper. Your lyrics are kept; only the timing is borrowed.
-- **Six stems on the GPU** — drums, bass, other, vocals, guitar and piano with HT-Demucs.
-- **A stem mixer** — a song's stems play together on one transport over its waveform, each with
-  mute, solo, volume and pan, and a loop over a section: the drums with the bass alone, or the
-  band without the voice. The stem files stay as separated.
-- **Any track to MIDI** — a song, a stem or a processed take becomes multi-instrument MIDI
-  (34 instrument groups and drums) with MuScriptor on the GPU, in the audio.cpp server.
-  A piano roll fills in while it listens; play it against the original, mute or solo
-  an instrument, save the .mid. Downloaded the first time it is used.
-- **Restore a track after compression** — Apollo removes the artefacts of MP3 compression
-  from a song or any audio file and gives 44.1 kHz in the source's channels, as a new track
-  beside it, in the audio.cpp server.
-- **A MIDI editor** — a piano roll with tracks, instruments and drums: play a song in from a
-  MIDI keyboard or the computer's keys, record or draw it, edit a track's MIDI, save it to the
-  library as a track and send it to a cover, or open the create form's score in it. A .mid
-  file becomes the score: the voice and instrument chosen, chords read or guessed, karaoke
-  words offered for the lyrics.
-- **Every result is a track** — stems, a processed take, a re-render and a cover land in the
-  library as tracks of their own, each marked with the one it was made from and keeping the
-  settings it was made with.
-- **LoRA** — LoRA and LoKr files for either half of the model, the composition or the
-  sound, each with its own strength, picked in the create form. A catalogue of ready ones
-  with their authors credited, and a search on Hugging Face that downloads what you pick.
-- **Ruach Studio's sound in one step** — the "Ruach Studio" preset in Settings - Models puts their
-  fine-tune in place of the set's model and their YuE2-VAE-RS x3 decoder in place of the VAE's
-  own, and downloads what is missing; the decoder alone can be chosen on any set. It keeps the
-  10-16 kHz band at the source's level and adds nothing above 20 kHz, at 4 GB of the card while it
-  decodes against 2.5 GB. Six more community models - Ruach Studio's IRA and IRAE merges - are
-  in the list of your own models, in Q8_0 and Q6_K.
-- **Train your own LoRA** — an optional tab on the LoRA page: songs of one artist or
-  style become a LoRA on your own card with HOT-Step's trainer and its tuned recipe (LoKr,
-  Prodigy, lyric timing from a forced aligner that also reads Cyrillic). Every setting of
-  the recipe is editable. Datasets move between this studio and MiniMax Music3 Studio as a
-  folder, and each saved checkpoint goes into the LoRA library in one click.
-  - **A three-step wizard** — drop a folder of songs, check them, train. Albums with a
-    cue sheet are cut into songs; titles and artists come from the tags, the file name and
-    the folders.
-  - **Preparation on its own** — lyrics come from the lyric databases players use (LRCLIB,
-    QQ Music, Kugou), word for word; only a song none of them knows has its vocals
-    separated and is heard by Whisper, with its usual hallucinations filtered out. The
-    assistant lays the lyrics out in sections. MOSS-Music listens to every song and the
-    assistant writes its style, with the tempo measured by Beat This! on the card.
-  - **Every song shows where it is** — the lyrics and styles appear as each song is done,
-    one model on the card at a time, each loaded once for the whole batch. A song that
-    failed or was stopped has a button that finishes just that song.
-  - **Picks up after a restart** — each song keeps what it has; a preparation cut off by a
-    crash or a restart carries on by itself and redoes nothing.
-  - **Stop by drift or by epochs** — stop when the composition half drifts too far from
-    the base, or after a set number of passes over the songs.
-  - **A trigger word from the start** — every dataset gets a rare word made from its name,
-    which you can change.
-  - **Train further** — not there yet at 750 steps? Set 1000 and the run goes on from its
-    latest checkpoint with the same recipe and songs; the loss chart and the checkpoints
-    continue instead of starting over.
-- **Audio processing** — noise reduction, the Spectral Lifter, a vocal naturaliser, your
-  own VST3 plugins in a chain, and mastering to a reference track. Compare before and
-  after while it plays, then keep the result as a version of the track or throw it away.
-- **The sound as the model made it** — the engine renders 32-bit float and the studio encodes
-  it once, changing nothing on the way: lossless 24-bit FLAC by default (libFLAC, the reference
-  encoder), MP3 with LAME when you choose it. Normalisation is a stage under Process, after
-  mastering, never part of generation.
-- **Export for release** — from a song's menu: WAV in 16, 24 bits or 32-bit float, FLAC in 16 or
-  24, MP3 from 128 to 320 kbps, at its own rate or 44.1–96 kHz, brought on the way to a loudness
-  target: −14 LUFS for streaming, −16 for Apple Music and podcasts, −23 for broadcast, or your
-  own, under a true-peak ceiling. A report shows loudness and peak before and after; the song in
-  the library is untouched. The same window gives the song's MIDI - the whole score, or its lead,
-  voice line or chords alone - and an Ableton Live 12 project with the song, its stems and its
-  MIDI on their tracks.
-- **A library of plain files** — search, playlists, cover art from prompt templates, tracks
-  exported with title, lyrics and cover in their own tags (Vorbis comments in a FLAC, ID3 in an
-  MP3). Interface in English, Russian,
-  Chinese, Japanese, Korean and Portuguese.
-- **A cover for every track** — a track without one wears a free (CC0) Wikimedia Commons
-  photograph that fits the genres, moods and instruments of its style, a pattern in one of 21
-  DiceBear styles, or a cover OpenRouter generates for every new track. It is chosen by the
-  track's seed, so it stays the same, a stem wears its song's, and it is written into the file,
-  so players show it after the download.
-- **One picture window** — for a cover, and for the background and centre of a music video:
-  Commons photographs by search starting from the scenes a style calls up, clips free of
-  copyright for a background, the track's pattern in any style, generation through
-  OpenRouter, or a file of your own. No keys, no stock-site accounts.
-- **Music videos** — a visualiser video of any track in 16:9, 9:16 or 1:1, with karaoke
-  lyrics, text layers and effects, rendered to MP4 on your machine.
-- **Activity** — a log in the sidebar of every change a connected agent makes and every
-  message the studio shows.
-- **No window when an agent works, a tray when you want it** — `--headless` starts the studio with
-  only a tray icon, and it stops by itself after ten idle minutes; `--stop` ends it when its
-  window is hidden and nothing is at work. "Keep running in the system tray when the window is
-  closed" hides the window instead of quitting, and a second launch brings up the one that runs.
-- **Likes, sorting and stems in order** — a like is kept with the song for every window and
-  agent, every list sorts by date, title or length, and a song's stems fold under it.
-- **A song from a seed** — hum, play or write an opening, turn on "Continue the song from this
-  score", and the model writes the rest of the song on from it in its key and meter, the opening
-  coming back as a hook.
-- **Chord bed** — a score of chords over rests written at once in the tempo, key and meter you set,
-  one section per lyrics tag. For a song with words the model writes its melody over those chords,
-  section by section, and the song keeps the score with that melody; an instrumental is played
-  from the bed as it stands, with no planning step.
-- **Chords and sections** — chord variety so the song stops looping one progression, sections that
-  do not open the way the one before did, chords outside the key, and the score held to the
-  lyrics' sections in their order.
-- **Covers that line up** — Match sections to the score retags the lyric blocks by where the source
-  recording sings them; the score view moves the voice an octave down or up, apart from the band,
-  and Instrumental hands the voice's notes to the instrument and keeps the chords.
-- **Extend a song** — Re-render composes on from the track's last frame by 15 seconds to 2 minutes;
-  with a score, each section's words wait until the score reaches it.
-- **AB2 solver** — one network evaluation a step instead of two, about twice as fast at the same
-  steps; midpoint stays the default.
-- **Around every song** — a note of your own on each song, its parameters sent back to the form,
-  shown as JSON or saved to a file; the engine's stage, step and time left on the card while it
-  renders; video export from 1080p to 240p with AAC from 128 to 320 kbps; quitting while a song is
-  made asks first, and a song the studio was closed on starts again; karaoke can recognise words
-  with Parakeet Ultra, Moondream's fine-tune of Parakeet.
+### Make songs
 
-## Compose and edit MIDI
+- **YuE2** — a full song up to ten minutes from a style and lyrics, with the score it was sung from.
+  Read the score as sheet music, change notes, chords or key and render again: the composition
+  stays, the performance changes. Or write the score first, fix it, then sing it.
+- **ACE-Step 1.5** — describe the song and its own language model writes the style, the lyrics and
+  the metadata. Switch the DiT (Turbo, SFT, Base) and work on a source track: Cover, Remix, Repaint,
+  Add track, Extract, Complete.
+- **MiniMax Music 3** — the description in three parts (global metadata, vocal details, arrangement)
+  with a live count of how much of the model's budget it takes.
+- **More models** — HeartMuLa, MuLaCover, Stable Audio 3, MiniMax-H3, MiDashengLM, Magenta RealTime 2,
+  Vevo2, SoulX-Singer and the music models on OpenRouter, all in one searchable list.
+- **Covers and continuations** — SheetSage2 writes down the melody of a recording and YuE2 sings it
+  in your style; hum or write an opening and the model writes the rest; extend a song by up to two
+  minutes.
+- **Exact replay** — every track keeps its request and audio codes: re-render it bit for bit, or with
+  other steps, a new seed or another format, without composing again.
+- **A writing assistant** — a local Gemma model, OpenRouter or your connected agent writes the style
+  and lyrics from an idea; 110 ready examples load in one click.
 
-The embedded Signal editor has multiple tracks, instruments, drums, MIDI keyboard recording, tempo changes, editable chord symbols and section markers. Save a new composition as MIDI and rendered audio in the library, or update an existing track’s MIDI. SoundFonts are bundled locally; the editor sends no analytics.
+### Edit and finish
 
-In YuE2, the same editor opens ABC scores and applies notes, chords and sections back to the create form. The visual editor replaces the older separate score editor. Use **Apply** to update the ABC score, or send a library MIDI track to cover mode.
+- **Score, chords and MIDI** — a MIDI editor with tracks, instruments, drums and a MIDI keyboard; a
+  chord bed in your tempo, key and meter; a songbook with chords, capo and transposition; any track
+  to multi-instrument MIDI.
+- **A new voice for a song** — RVC voices from a curated catalogue or your own checkpoint sing over
+  the song's accompaniment; train a voice of your own on an NVIDIA card.
+- **Stems and sound** — six stems on the GPU and a mixer with mute, solo and pan; restore a track
+  after MP3 compression; noise reduction, VST3 plugins and mastering to a reference track.
+- **Release-ready files** — WAV, FLAC or MP3 at a loudness target with a report, the song's MIDI, an
+  Ableton Live project with its stems, a music video with word-level karaoke.
+
+### Library and player
+
+- **One library for every studio** — bring songs and playlists from ACE-Step Studio and MiniMax
+  Music3 Studio, play the original recording, compare two takes at the same position.
+- **A player of its own** — a ten-band equalizer, MilkDrop and spectrum visualisers, a Winamp 2 mode
+  with eleven skins, and a two-deck DJ mode with cue, sync and a crossfader.
+- **Plain files** — playlists, likes, sorting, a cover for every track, title, lyrics and cover
+  written into each file's tags; models can move to another disk with one button.
+
+### Train
+
+- **LoRA** — a catalogue of ready ones with their authors credited, a search on Hugging Face, and
+  training of your own from a folder of songs: lyrics from lyric databases or by ear, styles written
+  by listening, a checkpoint in the library in one click.
+
+### Work with an agent
+
+- **MCP** — 162 tools: an agent such as Claude Code does everything the window does, sees it and
+  clicks it, and can run the studio without a window.
+
+Every feature in detail: [Create and edit music](guides/en/creating-music.md).
 
 ## Screenshots
 
 ![The MIDI editor: chords, sections and notes](docs/screenshots/en-16-midi-editor.png)
 
-![The chord bed: chords over rests in your tempo, key and meter](docs/screenshots/en-17-chord-bed.png)
-
 | | |
 |---|---|
+| ![Two-deck DJ mode](docs/screenshots/en-23-dj-mode.png) | ![RVC voice catalogue](docs/screenshots/en-22-rvc-voices.png) |
+| Two-deck DJ mode: cue, sync, pitch and the crossfader | RVC voices: a curated catalogue or your own checkpoint |
+| ![The score](docs/screenshots/en-02-score.png) | ![Compare two takes](docs/screenshots/en-21-take-comparison.png) |
+| The score as sheet music and as ABC text | Two takes compared at the same playback position |
 | ![The equalizer and MilkDrop](docs/screenshots/en-13-listen.png) | ![The Winamp mode](docs/screenshots/en-14-winamp.png) |
-| The equalizer with its curve and MilkDrop over the studio, as the song plays | The whole window as Winamp 2: equalizer, playlist and MilkDrop, skinned |
-| ![The score](docs/screenshots/en-02-score.png) | ![A finished track](docs/screenshots/en-03-track.png) |
-| The score as sheet music and as ABC text — melody + chords, melody only, or none | A finished track — its lyrics and the score it was sung from, ready to reuse |
-| ![Cover mode](docs/screenshots/en-04-cover.png) | ![Models](docs/screenshots/en-05-models.png) |
-| Cover mode — pick a recording, SheetSage2 writes its melody down | Model sets — one quantisation per role, what is on disk, switch in one click |
-| ![Any track to MIDI](docs/screenshots/en-09-midi.png) | ![Training your own LoRA](docs/screenshots/en-08-training.png) |
-| Any track to MIDI — a piano roll of every instrument, played against the original, with mute and solo | Your own LoRA trained on the card — loss and drift as it learns, a checkpoint every 50 steps |
-| ![A dataset](docs/screenshots/en-07-dataset.png) | ![The LoRA catalogue](docs/screenshots/en-06-lora.png) |
-| A dataset of 61 songs — lyrics found in the databases players use, styles written by ear | The LoRA catalogue — styles, artists and sound, each credited to its author |
-| ![Audio processing](docs/screenshots/en-10-processing.png) | ![Agent over MCP](docs/screenshots/en-11-agent.png) |
-| Audio processing — noise reduction, the Spectral Lifter, a vocal naturaliser, VST3, mastering | An agent over MCP — the address and the lines to paste into Claude Code or any client |
+| The equalizer and MilkDrop over the studio | The whole window as a skinned Winamp 2 |
+| ![Songbook](docs/screenshots/en-20-songbook.png) | ![Any track to MIDI](docs/screenshots/en-09-midi.png) |
+| A lyric and chord sheet with capo and transposition | Any track to MIDI, played against the original |
+| ![Training your own LoRA](docs/screenshots/en-08-training.png) | ![Agent over MCP](docs/screenshots/en-11-agent.png) |
+| Your own LoRA trained on the card | An agent over MCP: what to paste into the client |
 
-The same screens in the language you read: [Русский](https://timoncool.github.io/YuE2-Studio/ru.html),
-[中文](https://timoncool.github.io/YuE2-Studio/zh.html), [日本語](https://timoncool.github.io/YuE2-Studio/ja.html),
-[한국어](https://timoncool.github.io/YuE2-Studio/ko.html),
-[Português](https://timoncool.github.io/YuE2-Studio/pt.html) — on the project page, or in
-[docs/screenshots](docs/screenshots).
+The same screens in your language are on the [project page](https://timoncool.github.io/YuE2-Studio/);
+more in the [Showcase](guides/en/showcase.md).
 
 ## Samples
 
@@ -310,55 +183,42 @@ Video reviews and tutorials from the community (the description links this repo)
   </tr>
 </table>
 
-More tutorials and reviews:
-
-- [Dream Travel — YuE2 Studio для генерации музыки прямо на компе](https://www.youtube.com/watch?v=GmrstqfzC9k) · RU
-- [Luki AI Lab — NEW YuE2: a FREE alternative for your PC](https://www.youtube.com/watch?v=c5kwPNpkAO8) · EN
-- [Skillo Labs — Você já pode criar músicas com IA sem internet](https://www.youtube.com/watch?v=8AIaqTRrdPc) · PT
-- [아빠너구리 TV — $0/Month AI Music with YuE2 Studio](https://www.youtube.com/watch?v=08yKZTgMK_k) · KO
-- [Frihandhika — Tutorial YuE2 Studio di Windows](https://www.youtube.com/watch?v=dBetNSxbo-A) · ID
-- [Run It Local — YuE2 Studio: FREE AI Songs on AMD (Beats ComfyUI)](https://www.youtube.com/watch?v=BtlPRhbLNoM) · EN
-- [Franck D Digital AI — YuE2 Studio Portable (tutoriel français)](https://www.youtube.com/watch?v=Br6ABTJflPg) · FR
-- [EZTV — YUE2 Studio 教學](https://www.youtube.com/watch?v=EFv_zOXyn5E) · ZH
-
-**Made a review or tutorial?** Put a link to the project in the description — we feature the best ones on the [site](https://timoncool.github.io/YuE2-Studio/) and here. Send yours through [Issues](https://github.com/timoncool/YuE2-Studio/issues).
+Eight more tutorials in English, Russian, Portuguese, Korean, Indonesian, French and Chinese are in the
+[Showcase](guides/en/showcase.md#community-reviews). **Made a review or tutorial?** Put a link to the
+project in the description and send it through [Issues](https://github.com/timoncool/YuE2-Studio/issues).
 
 ## What it needs
 
-- Windows 10/11 x64.
-- A GPU with **6 GB of VRAM** or more:
-  - **NVIDIA**, from the GTX 900 series on, runs on CUDA — the fastest path. The studio
-    ships two CUDA builds of the engine and picks the one your card and driver run:
-    CUDA 13 for Turing and newer (GTX 16, RTX 20–50, Tesla T4, A100, RTX A-series,
-    L4/L40, H100) with driver 580 or newer, CUDA 12 for Maxwell, Pascal and Volta
-    (GTX 900/1000, Titan X/Xp/V, Tesla M40, P40, P100, V100) and for any card on a driver
-    from 525 to 579. Both carry compiled code for every one of those architectures, so
-    nothing is left for the driver to compile.
-  - **AMD or Intel — experimental.** The engine runs on Vulkan through the card's own
-    driver. Owners report songs made well on a Radeon RX 7900 XT under Windows and an
-    RX 7900 XTX under Ubuntu 26 ([#196](https://github.com/timoncool/YuE2-Studio/issues/196)),
-    but on AMD Radeon integrated graphics the song came out with unintelligible vocals, and
-    Intel cards are untested. LoRA training stays on NVIDIA. Reports from owners are welcome.
-  - Without a GPU the engine falls back to the processor, which works but is many times
-    slower.
-- 4–10 GB of disk for one model set.
-- Training a LoRA (optional): an NVIDIA RTX 30-series card or newer with 11 GB of VRAM
-  and about 8 GB more disk for the trainer and its weights, downloaded only when you open
-  training. Describing songs by ear needs about 12 GB of VRAM and 10 GB more disk for
-  MOSS-Music; without it the styles are written by hand.
+- **Windows 10/11 x64.** Linux (.deb, AppImage) and macOS builds are experimental.
+- **A graphics card with 6 GB of video memory or more.** NVIDIA from the GTX 900 series on runs on
+  CUDA, the fastest path: CUDA 13 for Turing and newer with driver 580 or newer, CUDA 12 for older
+  cards and older drivers. AMD and Intel cards run through Vulkan, experimentally. Without a card
+  the studio works on the processor, many times slower.
+- **4–10 GB of disk** for one YuE2 model set; other models download only when you choose them.
+- **LoRA training** (optional): an NVIDIA RTX 30-series card or newer with 11 GB of video memory.
 
-### Linux (experimental)
+Which card runs which part, Linux and AMD details: [Get started](guides/en/getting-started.md#what-it-needs) ·
+[What runs where](guides/en/models-and-runtimes.md#what-runs-where).
 
-The .deb and the AppImage for Linux x86-64 are **experimental**. They come from the same code with the
-Linux build of the same engine (CUDA 13 and CUDA 12 on NVIDIA cards, Vulkan on the others, and the
-processor), but the author works on Windows and has not run them on a real Linux desktop. **If you live on
-Linux, it would be great if you polished them and sent the fixes back as a pull request.** The studio keeps
-its data in `~/.local/share/yue2-studio` (`$XDG_DATA_HOME`).
+## Quick start
+
+1. **Install** — run `YuE2.Studio_x.y.z_x64-setup.exe` from the
+   [latest release](https://github.com/timoncool/YuE2-Studio/releases/latest), or unzip the
+   portable archive anywhere and run `YuE2-Studio.exe`.
+2. **Choose a model set** — the first screen preselects the set your card can run. Press
+   download; it fetches only what is missing and resumes if interrupted.
+3. **Create** — write a style and lyrics, or load one of the examples, and press Create.
+   The engine starts by itself and the song lands in your library with its score.
+
+Everything the studio owns stays in its own folder beside `YuE2-Studio.exe`; deleting the folder
+removes the studio. The installed version updates itself. When the installer stops on WebView2,
+for a custom data folder, an old ACE-Step or MiniMax library and downloads by hand, see
+[Get started](guides/en/getting-started.md#quick-start).
 
 ## How fast is it
 
-How long a 3-minute song takes, by graphics card. These are averages from what YuE2 Studio installations reported
-over 30 days (version 3.8, loading the models included; people run different model sets, so yours can differ).
+How long a 3-minute song takes, by graphics card: averages that installations reported over 30 days
+(loading the models included; people run different model sets, so yours can differ).
 
 | Your graphics card | A 3-minute song | Speed |
 |---|---|---|
@@ -373,329 +233,42 @@ over 30 days (version 3.8, loading the models included; people run different mod
 | AMD, 8 GB or less (Vulkan) | about an hour | 0.05× |
 | No graphics card (processor) | about 2.5 hours | 0.02× |
 
-On our machine (RTX 4090, Ryzen 9 9950X3D, Windows 11, the Q8_0 set): a 1-minute song in 20 s, a 4-minute song in
-54 s, a 10-minute song in about 3 minutes; the card holds 5–8 GB while it works.
+On our RTX 4090 with the models loaded:
 
-## What runs where
+- **YuE2**, Q8_0 set — 30 seconds of a song in about 5 seconds; a 3:38 song in about 46 seconds.
+- **ACE-Step 1.5 Turbo** — 30 seconds of music in under half a second.
+- **MiniMax Music 3**, Minimal set — about three times faster than real time.
+- **RVC** — a new voice for a 30-second vocal in under 0.3 seconds.
 
-| Part | NVIDIA | AMD, Intel | No graphics card |
-| --- | --- | --- | --- |
-| Making songs · yue2.cpp | CUDA | Vulkan | processor |
-| Training a LoRA · music-train | CUDA | not available | not available |
-| Style by ear · MOSS-Music | CUDA | processor | processor |
-| Tempo · Beat This! | processor | processor | processor |
-| Stems · HT-Demucs | CUDA | Vulkan | processor |
-| Stems · Mel-Band RoFormer | CUDA | Vulkan | processor |
-| Restore after compression · Apollo | CUDA | Vulkan | processor |
-| Karaoke timing · Parakeet | CUDA | Vulkan | processor |
-| Karaoke timing · Whisper | CUDA | processor | processor |
-| Writing assistant · llama.cpp | CUDA | Vulkan | processor |
-| Audio to MIDI · MuScriptor | CUDA | processor | processor |
+## Models
 
-**The paths for AMD and Intel cards (Vulkan) and work on the processor are
-experimental:** they exist for computers where the studio would not run at all otherwise.
-The main, tested path is an NVIDIA card.
+A YuE2 set is the 3B model that writes the score and the audio codes, the VAE that turns them into
+48 kHz stereo, and SheetSage2 for covers. The studio detects your card and preselects a set; the
+download is always your decision.
 
-- Training needs an NVIDIA card with 11 GB of video memory or more. The trainer has no other
-  path, and on the processor one run would take days, so on any other machine the studio
-  does not offer the training files.
-- On AMD and Intel cards HT-Demucs separates the stems through Vulkan in the audio.cpp server and
-  Mel-Band RoFormer through its Vulkan build; MuScriptor (audio to MIDI) runs on the processor there.
-- Karaoke's Parakeet runs on transcribe.cpp, the engine Dub Studio and Speech Studio use: its
-  CUDA 13 or CUDA 12 build by the card and driver (on Linux when the system has that CUDA's
-  cuBLAS), its Vulkan build on any other card, its processor build without one; on a Mac, Metal
-  on Apple silicon and the processor on Intel.
-- The tempo model runs on the processor on every machine, in 5 to 7 seconds a song.
-- "Auto" in a device choice takes the card when its runtime is installed, and the processor
-  otherwise. The same table is in the studio, under Settings → Models.
+| Your graphics card | Set | Download |
+| --- | --- | --- |
+| 12 GB and above | Original weights (BF16) | 9.9 GB |
+| 8 GB and above | Best (Q8_0) | 5.1 GB |
+| 7 GB and above | Balanced (Q6_K) | 4.3 GB |
+| 5.5 GB and above | Light (Q5_K_M) | 4.0 GB |
 
-## Quick start
-
-1. **Install** — run `YuE2.Studio_x.y.z_x64-setup.exe` from the
-   [latest release](https://github.com/timoncool/YuE2-Studio/releases/latest), or unzip the
-   portable archive anywhere and run `YuE2-Studio.exe`.
-2. **Choose a model set** — the first screen preselects the set your card can run. Press
-   download; it fetches only what is missing and resumes if interrupted.
-3. **Create** — write a style and lyrics, or load one of the examples, and press Create.
-   The engine starts by itself and the song lands in your library with its score.
-
-Everything the studio owns stays in its own folder: models, songs, settings, logs,
-temporary files and the WebView2 profile, beside `YuE2-Studio.exe`. That holds for the
-portable archive and for an installation into any folder the studio can write to;
-deleting the folder removes the studio. Only an installation into a read-only location
-such as Program Files falls back to `%LOCALAPPDATA%\YuE2 Studio`. The installed version
-updates itself: a new release is offered inside the studio and installed in place.
-
-**If the installer stops on WebView2.** The studio's window runs on Microsoft Edge WebView2,
-and the installer fetches it when Windows lacks it. On a blocked or unsteady connection, or on
-Windows 10 builds that refuse Microsoft's small bootstrapper (error 0x80040902), that fetch
-fails and the installer says so. Install WebView2 from Microsoft's standalone installer,
-[Evergreen Standalone x64](https://go.microsoft.com/fwlink/p/?LinkId=2124701), then run the
-studio's installer again.
+The weights come from [Serveurperso/YuE2-GGUF](https://huggingface.co/Serveurperso/YuE2-GGUF), pinned
+and checked by SHA-256. ACE-Step, MiniMax and the other models offer their own sets in the same card
+of the create form. Every file with its direct link, where to put it by hand, your own and community
+models, and the engine's DLLs: [Models and runtimes](guides/en/models-and-runtimes.md).
 
 ## Drive it from an agent (MCP)
 
-While the studio is open it serves MCP at `http://127.0.0.1:8791/mcp`: an agent such as
-Claude Code, Claude Desktop or Cursor does everything the page does, through the same code -
-songs and scores, the library, covers, stems, MIDI, karaoke, processing, video clips, the player,
-LoRA, and a LoRA from a folder of songs end to end - and sees and works the window itself:
-a screenshot, its controls, clicks and typing. 162 tools, grouped by area. The model's
-writing rules and official examples come with the server, so the agent writes the styles,
-lyrics and lyric layouts itself instead of the studio's small assistant.
-
-With **Agent (MCP)** chosen as the writing assistant (Settings, Models), the connected agent
-also answers the studio's own write buttons and dataset preparation. Settings, **Agent
-(MCP)** shows whether an agent is connected and what to paste into the client.
+While the studio is open it serves MCP at `http://127.0.0.1:8791/mcp`:
 
 ```bash
 claude mcp add --transport http yue2-studio http://127.0.0.1:8791/mcp
 ```
 
-**Without a window.** An agent that finds the studio closed starts it with `--headless`: the
-studio runs as usual with its window hidden, a tray icon the only sign of it, and stops by
-itself after ten minutes with no agent calls and nothing at work (`YUE_STUDIO_IDLE_SHUTDOWN_S`
-sets other seconds). Opening the studio the usual way brings its window up in the same
-session. `--stop` ends it, unless its window is open or something is at work. The installed
-executable is `%LOCALAPPDATA%\YuE2 Studio\YuE2-Studio.exe` on Windows (or the folder chosen
-when installing), `/Applications/YuE2 Studio.app/Contents/MacOS/YuE2-Studio` on a Mac and
-`/usr/bin/YuE2-Studio` from the .deb.
-
-```powershell
-Start-Process "$env:LOCALAPPDATA\YuE2 Studio\YuE2-Studio.exe" -ArgumentList '--headless' -WindowStyle Hidden
-```
-
-[docs/mcp-skill.md](docs/mcp-skill.md) is the skill an agent reads: every tool, what the
-model expects, and step-by-step recipes.
-
-## Models
-
-A runnable YuE2 installation is a **backbone** (the 3B model that writes the score and the
-audio codes) and the **VAE** (turns them into 48 kHz stereo). **SheetSage2** is optional:
-without it the studio generates, but cannot transcribe recordings for covers.
-
-Every set also carries the **decoder companion**, 134 MB: Mothersuperior's decoder adapter,
-published as the pair of the tokenizer head the LoRA trainer turns songs into codes with. The
-trainer keeps it frozen under every LoRA, so a LoRA is trained on the decoder it is heard
-through. A render merges it on **Auto** (Advanced - output) only under a LoRA trained in the
-studio; otherwise the song is decoded by the YuE2 checkpoint alone, as its authors, audio.cpp and
-ComfyUI render it. On and Off force it either way. In HOT-Step's round trip of six real songs the
-decoder without it narrowed the stereo (left/right correlation 0.78–0.92 against the
-originals' ~0.65), with it 0.57–0.72.
-
-| Your GPU | Set | Download |
-| --- | --- | --- |
-| 12 GB VRAM and above | Full native — BF16 backbone, original weights | 9.9 GB |
-| 8 GB and above | Quality — Q8_0 backbone, near lossless | 5.1 GB |
-| 7 GB and above | Balanced — Q6_K backbone | 4.3 GB |
-| 5.5 GB and above | Light — Q5_K_M backbone | 4.0 GB |
-
-Sizes include SheetSage2 with the MERT-v2 encoder it reads (Q8_0, F32 in the native set) and the
-decoder companion. The studio
-detects your card and preselects the set, but the download is always your decision; the model
-manager also builds a custom mix role by role. Q5_K_M is the lightest quantisation published
-for YuE2.
-
-The GGUF files come from [Serveurperso/YuE2-GGUF](https://huggingface.co/Serveurperso/YuE2-GGUF),
-pinned to revision `e630f2b`, the decoder companion from
-[Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4](https://huggingface.co/Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4),
-pinned to revision `e2e63d8`; all are checked by size and SHA-256. They are written to, and
-can be dropped into by hand at:
-
-- `<the studio's folder>\data\models\yue2-cpp\` — the portable folder, or the folder
-  you installed into
-- `%LOCALAPPDATA%\YuE2 Studio\models\yue2-cpp\` — only for an installation into a
-  read-only location
-
-A file placed by hand with the exact catalogue name is recognised and never downloaded again.
-
-**Your own YuE2 model.** A YuE2-3B fine-tune in GGUF made for yue2.cpp goes into
-`models\yue2-cpp\own\` and is chosen under Settings - Models - Your own YuE2 model; the engine then
-runs it in place of the set's backbone, with the set's VAE and transcriber. The studio does not
-download or check a file you put there, and its licence is its author's. The same list has
-Community models: the merges of Ruach Studio's
-[YuE2-RS-Finetunes](https://huggingface.co/goldhub/YuE2-RS-Finetunes) in Q8_0 (3.8 GB) and Q6_K
-(2.9 GB), downloaded into that folder when chosen, pinned to revision `b371be9` and checked by
-SHA-256; their weights are under CC BY-NC-SA 4.0 (non-commercial, share-alike, credit the authors).
-Beside them are the six merges of
-[YuE2-3B-Ruach_Studio-IRA-Merge](https://huggingface.co/goldhub/YuE2-3B-Ruach_Studio-IRA-Merge)
-(revision `17356b2`, CC BY-NC 4.0): IRA, with Mothersuperior's Instrumental and Real Audio adapters
-in the weights; IRAE, IRAE v2 and v3, which add monsterovich's Epic Trailer at three strengths; and
-the experimental IRAE-IR and IRAE-IR v2 with his Industrial Rock, for rock instrumentals. The
-adapters inside a merge are not loaded again on top of it.
-With an own or community model the decoder companion stays off on Auto, and LoRA training and
-dataset preparation still run on the set's backbone.
-
-<details>
-<summary><b>Every file, with direct download links</b></summary>
-
-| File | Role | Size |
-| --- | --- | --- |
-| [`YuE2-3B-BF16.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-3B-BF16.gguf) | backbone | 6.67 GB |
-| [`YuE2-3B-Q8_0.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-3B-Q8_0.gguf) | backbone | 3.55 GB |
-| [`YuE2-3B-Q6_K.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-3B-Q6_K.gguf) | backbone | 2.74 GB |
-| [`YuE2-3B-Q5_K_M.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-3B-Q5_K_M.gguf) | backbone | 2.44 GB |
-| [`YuE2-Vae-F32.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-Vae-F32.gguf) | VAE, every set | 506 MB |
-| [`SheetSage2-F32.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/SheetSage2-F32.gguf) | transcriber | 218 MB |
-| [`SheetSage2-Q8_0.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/SheetSage2-Q8_0.gguf) | transcriber | 101 MB |
-| [`MERT-v2-FullSong-F32.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/MERT-v2-FullSong-F32.gguf) | the transcriber's encoder, beside SheetSage2-F32 | 2.36 GB |
-| [`MERT-v2-FullSong-Q8_0.gguf`](https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/MERT-v2-FullSong-Q8_0.gguf) | the transcriber's encoder, beside SheetSage2-Q8_0 | 860 MB |
-| [`nar_lora_joint_v9.safetensors`](https://huggingface.co/Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/nar_lora_joint_v9.safetensors) | decoder companion, every set | 134 MB |
-
-</details>
-
-### Everything else the studio downloads
-
-Each part is downloaded when you first use it, and each file can be downloaded by hand
-and put into the studio's `data` folder — `<the studio's folder>\data\`, or
-`%LOCALAPPDATA%\YuE2 Studio\` for an installation into a read-only location. A file with
-the exact name in the listed folder is recognised and not downloaded again.
-
-<details>
-<summary><b>Training, listening, lyrics, stems and the assistant — direct links</b></summary>
-
-**Training a LoRA** — [scragnog/YuE2-GGUF](https://huggingface.co/scragnog/YuE2-GGUF), pinned to `eb7de09`
-
-| File | What for | Size | Put in `data\` |
-| --- | --- | --- | --- |
-| [`yue2_3b_int8_convrot.safetensors`](https://huggingface.co/scragnog/YuE2-GGUF/resolve/eb7de0903bf4dfbd14a2384ae0c0d14150cfa2c7/checkpoints/yue2_3b_int8_convrot.safetensors) | the model the LoRA is trained on | 3.69 GB | `training\models\` |
-| [`yue2-vae-standard-f32.gguf`](https://huggingface.co/scragnog/YuE2-GGUF/resolve/eb7de0903bf4dfbd14a2384ae0c0d14150cfa2c7/yue2-vae-standard-f32.gguf) | audio to latents | 506 MB | `training\models\` |
-| [`yue2-tok-f16.gguf`](https://huggingface.co/scragnog/YuE2-GGUF/resolve/eb7de0903bf4dfbd14a2384ae0c0d14150cfa2c7/yue2-tok-f16.gguf) | audio to codes | 1.13 GB | `training\models\` |
-| [`sheetsage2-f16.gguf`](https://huggingface.co/scragnog/YuE2-GGUF/resolve/eb7de0903bf4dfbd14a2384ae0c0d14150cfa2c7/sheetsage2-f16.gguf) | the songs' scores | 1.27 GB | `training\models\` |
-| [`mms-fa-f32.gguf`](https://huggingface.co/scragnog/YuE2-GGUF/resolve/eb7de0903bf4dfbd14a2384ae0c0d14150cfa2c7/mms-fa/mms-fa-f32.gguf) | lyric timing | 1.18 GB | `training\models\` |
-
-**Describing songs by ear** (optional)
-
-| File | What for | Size | Put in `data\` |
-| --- | --- | --- | --- |
-| [`moss-aud-f16.gguf`](https://huggingface.co/scragnog/MOSS-Music-8B-Instruct-GGUF/resolve/main/moss-aud-f16.gguf) | MOSS-Music-8B, the ear | 1.61 GB | `training\models\moss\` |
-| [`moss-lm-q8_0.gguf`](https://huggingface.co/scragnog/MOSS-Music-8B-Instruct-GGUF/resolve/main/moss-lm-q8_0.gguf) | MOSS-Music-8B, the words | 8.11 GB | `training\models\moss\` |
-| [`beat_this.onnx`](https://github.com/mosynthkey/beat_this_cpp/raw/main/onnx/beat_this.onnx) | Beat This!, the tempo | 79 MB | `training\models\audio-facts\` |
-
-**Lyrics by ear** — only for songs no lyric database knows; pick one recogniser
-
-| Files | What for | Size | Put in `data\` |
-| --- | --- | --- | --- |
-| [faster-whisper-large-v3](https://huggingface.co/Systran/faster-whisper-large-v3/tree/main): `config.json`, `model.bin`, `preprocessor_config.json`, `tokenizer.json`, `vocabulary.json` | Whisper large-v3 | 2.9 GB | `karaoke\models\whisper\faster-whisper-large-v3\` |
-| [`parakeet-tdt-0.6b-v3-Q8_0.gguf`](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q8_0.gguf) | Parakeet TDT v3, European languages | 0.7 GB | `karaoke\models\asr-gguf-parakeet-v3\` |
-| [`parakeet-ultra-Q8_0.gguf`](https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/parakeet-ultra-Q8_0.gguf) | Parakeet Ultra, fewer wrong words in Russian and in noise | 0.7 GB | `karaoke\models\asr-gguf-parakeet-ultra\` |
-| [`transcribe-windows-cuda13-x64.zip`](https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cuda13-x64.zip), [`transcribe-windows-vulkan-x64.zip`](https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-vulkan-x64.zip), [`transcribe-windows-cpu-x64.zip`](https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cpu-x64.zip) | transcribe.cpp, the engine Parakeet runs on: one build, the one for your card, unpacked | 5-131 MB | `karaoke\runtime\transcribe-engine\` (CUDA), `transcribe-engine-vulkan\`, `transcribe-engine-cpu\` |
-
-**The audio.cpp server** — HT-Demucs and MuScriptor run in it; one build, the one for your card, unpacked
-
-| File | What for | Size | Put in `data\` |
-| --- | --- | --- | --- |
-| [`audiocpp-server-win-cuda13-x64.zip`](https://github.com/timoncool/audio.cpp/releases/download/server-31cb1a4a/audiocpp-server-win-cuda13-x64.zip), [`audiocpp-server-win-cuda12-x64.zip`](https://github.com/timoncool/audio.cpp/releases/download/server-31cb1a4a/audiocpp-server-win-cuda12-x64.zip), [`audiocpp-server-win-vulkan-x64.zip`](https://github.com/timoncool/audio.cpp/releases/download/server-31cb1a4a/audiocpp-server-win-vulkan-x64.zip), [`audiocpp-server-win-cpu-x64.zip`](https://github.com/timoncool/audio.cpp/releases/download/server-31cb1a4a/audiocpp-server-win-cpu-x64.zip) | audio.cpp's server: CUDA 13, CUDA 12, Vulkan or the processor | 20-185 MB | `audiocpp\runtime\audiocpp\` (CUDA 13), `audiocpp-cuda12\`, `audiocpp-vulkan\`, `audiocpp-cpu\` |
-| [`libcufft-windows-x86_64-12.4.0.43-archive.zip`](https://developer.download.nvidia.com/compute/cuda/redist/libcufft/windows-x86_64/libcufft-windows-x86_64-12.4.0.43-archive.zip) | `cufft64_12.dll` out of it, for the CUDA 13 build | 160 MB | `audiocpp\runtime\audiocpp\` |
-
-**Stems and vocals for recognition**
-
-| File | What for | Size | Put in `data\` |
-| --- | --- | --- | --- |
-| [`htdemucs-6stems-f16.gguf`](https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/462b4cec041e06ffb3d8fcf0d8c655051b1cd9f5/HTDemucs-6stems-GGUF/htdemucs-6stems-f16.gguf) | HT-Demucs, six stems, audio.cpp's own GGUF | 55 MB | `separation\models\htdemucs\` |
-
-**MIDI from audio** — one of the models, in the audio.cpp server above
-| [muscriptor-small](https://huggingface.co/cocktailpeanut/muscriptor-small/tree/31a8f75d6a8b5383fd71ad1371dc1620389ab722): `config.json`, `model.safetensors` | fast, 103M | 0.4 GB | `midi\models\muscriptor-small\` |
-| [muscriptor-medium](https://huggingface.co/cocktailpeanut/muscriptor-medium/tree/27246ba68bd4d8f98bdec10a6edf8d7cf42a8826): `config.json`, `model.safetensors` | balanced, 307M | 1.2 GB | `midi\models\muscriptor-medium\` |
-| [muscriptor-large](https://huggingface.co/cocktailpeanut/muscriptor-large/tree/87f4bf981f56f90fb5043153b3f54af3c3053da9): `config.json`, `model.safetensors` | best, 1.4B | 5.5 GB | `midi\models\muscriptor-large\` |
-
-MuScriptor by Kyutai & Mirelo, weights CC BY-NC 4.0 (non-commercial); the mirror carries the
-official files byte for byte, without the Hugging Face sign-in.
-
-**The writing assistant** — one of
-
-| File | Size | Put in `data\` |
-| --- | --- | --- |
-| [`gemma-4-E4B_q4_0-it.gguf`](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B_q4_0-it.gguf) | 4.80 GB | `assistant\models\` |
-| [`gemma-4-12b-it-qat-q4_0.gguf`](https://huggingface.co/google/gemma-4-12b-it-qat-q4_0-gguf/resolve/main/gemma-4-12b-it-qat-q4_0.gguf) | 6.50 GB | `assistant\models\` |
-
-</details>
-
-## The engine and the DLLs it needs
-
-```text
-yue-server.exe → ggml.dll, ggml-base.dll            shipped inside the app
-  loads at run time, whichever the machine can use:
-  ├─ ggml-cuda.dll     → cublas64_13.dll, cublasLt64_13.dll (downloaded once), nvcuda.dll (NVIDIA driver)
-  ├─ ggml-vulkan.dll   → vulkan-1.dll (every AMD, Intel and NVIDIA driver)
-  └─ ggml-cpu-*.dll    nine builds, from SSE4.2 to AVX-512; the best one for the processor is picked
-  + msvcp140, vcruntime140, vcruntime140_1, vcomp140   Visual C++ runtime, shipped app-local
-```
-
-**Shipped inside the app.** `yue-server.exe`, every `ggml*.dll`, built from the pinned
-yue2.cpp commit with all backends, and the Visual C++ runtime it needs live in
-`resources\yue2-cpp\` beside the main executable. Nothing is installed into Windows. Settings → Local engine chooses the compute device: Auto (CUDA on NVIDIA,
-Vulkan on AMD and Intel, the processor without a GPU), or CUDA, Vulkan or the processor
-explicitly. On Vulkan the studio turns on the engine's FP16 clamp: without it AMD Radeon
-integrated graphics rendered pure silence and the engine crashed encoding it.
-
-**Downloaded once, on the first engine start — on NVIDIA only.**
-
-| File(s) | Where from | Size | Why |
-| --- | --- | --- | --- |
-| `cublas64_13.dll`, `cublasLt64_13.dll` | NVIDIA's redistributable [`libcublas-windows-x86_64-13.5.1.27-archive.zip`](https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/libcublas-windows-x86_64-13.5.1.27-archive.zip) | 391 MB (zip) | The CUDA linear algebra `ggml-cuda.dll` is linked against; too large, and under NVIDIA's licence, to bundle. |
-
-A machine with the CUDA 13 toolkit already has cuBLAS on its `PATH` and downloads nothing.
-Behind a proxy, take the two DLLs from the archive's `bin\` folder and drop them next to
-`yue-server.exe`; the studio finds and uses them.
-
-## Architecture
-
-```text
-React UI ─┐
-          ├─ YuE2-Studio.exe   (Tauri window + Rust/Axum service on 127.0.0.1:8791)
-Rust axum ┘        │
-                   ├─ yue2.cpp `yue-server`   (C++/CUDA, GGUF, 127.0.0.1:18087)
-                   ├─ music-train.exe         (HOT-Step ace-train, LoRA training, optional)
-                   └─ vst-host.exe            (HOT-Step VST3 host, a process of its own)
-```
-
-The service is compiled into the desktop binary. It supervises the engine process, restarts
-it when you switch model sets, and imports finished songs itself, so a result is never lost
-if the window was reloaded or closed mid-generation. Progress is read from the engine's own
-log: score, audio codes, acoustic rendering, decoding.
-
-## Building from source
-
-```powershell
-npm --prefix app install
-npm --prefix desktop install
-cargo test --workspace
-npm --prefix app test
-```
-
-Developing the UI against a running service:
-
-```powershell
-cargo run -p music-server           # service on 127.0.0.1:8791
-npm --prefix app run dev            # UI on 127.0.0.1:3791
-```
-
-The engine: `scripts/build-yue-runtime.ps1 -RuntimeBackend all` builds the pinned yue2.cpp
-commit (`engines/yue2-cpp-source.json`) with runtime-loaded CUDA, Vulkan and CPU backends,
-using CUDA 13, the Vulkan SDK, MSVC and Ninja. `scripts/build-release.ps1 -Version X.Y.Z` produces the NSIS installer, the
-portable archive and the signed `latest.json` for the updater; it reads the signing key from
-`TAURI_SIGNING_PRIVATE_KEY` or `%USERPROFILE%\.tauri\yue2-studio.key`. Model weights are
-never part of a release.
-
-Linux packages are built on the release machine in an Ubuntu 22.04 container (glibc 2.35; Docker, under WSL on
-Windows): `scripts/build-linux-docker.sh <output folder>` builds the committed HEAD with
-`scripts/build-release-linux.sh` and checks that the engine starts. Only the .dmg is built on GitHub, by
-the `macOS build` workflow (`.github/workflows/release-unix.yml`, started by hand, optionally with a
-release tag to attach it to): there is no Mac on the release machine.
-
-On macOS there is no packaged engine, so build it once from source (needs Xcode command line
-tools and CMake) and again whenever `engines/yue2-cpp-source.json` moves to a new commit:
-
-```bash
-scripts/build-yue-runtime.sh ~/yue2-engine          # builds the pinned commit with Metal
-YUE_ENGINE_ROOT=~/yue2-engine cargo run -p music-server
-```
-
-Audio to MIDI is Windows-only as a download; on macOS `scripts/build-midi-runtime.sh <dir>` builds HOT-Step's `ace-midi` with Metal (point `YUE_MIDI_BIN` at the resulting `music-midi`; the dmg bundles it).
-
-`YUE_ENGINE_ROOT` (or `YUE_ENGINE_BIN`, the path of `yue-server` itself) tells the studio where
-the engine is; for the desktop app set it in the environment before launching it. `Auto` then
-lets the engine choose Metal and falls back to the CPU.
+An agent that finds the studio closed starts it with `--headless`: no window, a tray icon, and it
+stops by itself after ten idle minutes. [docs/mcp-skill.md](docs/mcp-skill.md) is the skill the agent
+reads. Building from source and the architecture: [Automation and development](guides/en/automation-and-development.md).
 
 ## Anonymous statistics and news
 
@@ -757,16 +330,26 @@ statistics off entirely: no id exists and nothing is counted.
 - [stalexxx](https://github.com/stalexxx) for [pull request #51](https://github.com/timoncool/YuE2-Studio/pull/51): the service on macOS with Metal, a question before quitting during a song, and a stop that is kept at once.
 - [pytraveler](https://github.com/pytraveler) for [YuE2-ComfyUI](https://github.com/pytraveler/YuE2-ComfyUI) (Apache-2.0): the reader and writer of YuE2's score, the score as a MIDI file and a MIDI file read back into a score are ported from it.
 - [ryohey](https://github.com/ryohey) for [signal](https://github.com/ryohey/signal) (MIT), the MIDI editor, and Milton Paredes for the A320U SoundFonts it plays (GPL-2.0).
+- [chengzuopeng](https://github.com/chengzuopeng) for [pull request #586](https://github.com/timoncool/YuE2-Studio/pull/586): ♭ and ♯ in the chord names of a score's PDF.
+
+## Report a problem
+
+Open **Report a problem** in **Settings → About**. **Send via GitHub** opens the issue
+form with your draft filled in. You can preview the report before choosing
+**Send anonymously**, which lets Studio Hub file a public issue without a GitHub account.
 
 ## Support the Author
 
 I build open-source software and do AI research. Most of what I create is free and available to everyone. Your donations help me keep creating without worrying about where the next meal comes from =)
 
-**[All donation methods](DONATE.md)** · [Русский](DONATE.ru.md) · [中文](DONATE.zh.md) · [日本語](DONATE.ja.md) · [한국어](DONATE.ko.md) · [Português](DONATE.pt.md) | **[dalink.to/nerual_dreming](https://dalink.to/nerual_dreming)** | **[boosty.to/neuro_art](https://boosty.to/neuro_art)**
-
-- **BTC:** `1E7dHL22RpyhJGVpcvKdbyZgksSYkYeEBC`
-- **ETH (ERC20):** `0xb5db65adf478983186d4897ba92fe2c25c594a0c`
-- **USDT (TRC20):** `TQST9Lp2TjK6FiVkn4fwfGUee7NmkxEE7C`
+<!-- donate:start -->
+<p>
+<a href="https://app.lava.top/timoncool"><img src=".github/donate/en-lava-button-7bb523e7.svg" alt="From any country, including China. One-time donation · Monthly support. Visa · Mastercard · Apple Pay · PayPal · JCB · Diners Club · Discover · PIX · SEPA · iDEAL / Wero · Bancontact · MB WAY · Mir · SBP" width="450"></a>&nbsp;&nbsp;<a href="https://boosty.to/neuro_art"><img src=".github/donate/en-boosty-button-024a53dd.svg" alt="From Russia, Belarus or CIS. Monthly subscription. Visa / Mastercard from any country (USD, EUR) · Russian cards (Mir) · SBP · SberPay" width="370"></a>
+</p>
+<p>
+<a href="DONATE.md"><b>All the ways to support, with instructions</b></a> · <a href="https://timoncool.github.io/YuE2-Studio/donate.html">on the site</a>
+</p>
+<!-- donate:end -->
 
 ## Star History
 
@@ -799,5 +382,7 @@ kept in [licenses/YuE2-ComfyUI-Apache-2.0.txt](licenses/YuE2-ComfyUI-Apache-2.0.
 editor is [signal](https://github.com/ryohey/signal), **MIT**, built from
 [our fork](https://github.com/timoncool/signal/tree/studio); the A320U SoundFonts it plays are
 **GPL-2.0**, their licence in [licenses/A320U-soundfont-GPL-2.0.txt](licenses/A320U-soundfont-GPL-2.0.txt).
+The ♭ ♮ ♯ of chord names in a score's PDF come from a subset of [DejaVu Sans](https://dejavu-fonts.github.io/),
+under the **Bitstream Vera** licence in [licenses/DejaVu-Sans-score-accidentals-Bitstream-Vera.md](licenses/DejaVu-Sans-score-accidentals-Bitstream-Vera.md).
 
 What changed and when is in [CHANGELOG.md](CHANGELOG.md).

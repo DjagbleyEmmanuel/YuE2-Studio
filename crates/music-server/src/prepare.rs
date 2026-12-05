@@ -44,15 +44,23 @@ pub struct TrainAfter {
     #[serde(default)]
     pub name: String,
     pub recipe: training::Recipe,
+    #[serde(default)]
+    pub base_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct PrepareRequest {
+    /// Resume the last failed preparation without resetting work it already saved.
+    #[serde(default)]
+    pub retry: bool,
     /// The songs to prepare; all of the dataset's when absent.
     #[serde(default)]
     pub items: Option<Vec<String>>,
     #[serde(default)]
     pub lyrics: Fill,
+    /// Look up missing lyrics without separating vocals or using a recogniser.
+    #[serde(default)]
+    pub skip_asr: bool,
     #[serde(default)]
     pub style: Fill,
     /// The language sung, when the user knows it.
@@ -90,8 +98,12 @@ struct Job {
     dataset: String,
     items: Option<Vec<String>>,
     lyrics: bool,
+    #[serde(default)]
+    skip_asr: bool,
     style: bool,
     language: Option<String>,
+    #[serde(default)]
+    language_resolved: bool,
     train: Option<TrainAfter>,
     #[serde(default)]
     writer: Writer,
@@ -116,6 +128,26 @@ pub struct PrepareStatus {
     pub device: Option<String>,
     /// A run starts once every song is ready.
     pub train_after: bool,
+    #[serde(skip)]
+    retry: Option<Job>,
+}
+
+impl PrepareStatus {
+    fn new(job: &Job) -> Self {
+        Self {
+            dataset: job.dataset.clone(),
+            stages: Vec::new(),
+            pending: Vec::new(),
+            failures: Vec::new(),
+            notices: Vec::new(),
+            finished: false,
+            cancelled: false,
+            run: None,
+            device: None,
+            train_after: job.train.is_some(),
+            retry: None,
+        }
+    }
 }
 
 /// One stage at work: lookup, vocals, lyrics, listen, writing, training.
@@ -183,8 +215,16 @@ pub async fn start(
     if state.training.active_run().await.is_some() {
         return Err(api_error(StatusCode::CONFLICT, "a LoRA is training on the card; prepare songs once it finishes".into()));
     }
-    if state.prepare.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().is_some_and(|running| !running.finished) {
+    let mut current = state.prepare.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if current.as_ref().is_some_and(|running| !running.finished) {
         return Err(api_error(StatusCode::CONFLICT, "songs are already being prepared; wait for them or stop it".into()));
+    }
+    if request.retry {
+        let job = current.as_ref()
+            .filter(|status| status.dataset == id && status.finished)
+            .and_then(|status| status.retry.clone())
+            .ok_or_else(|| api_error(StatusCode::CONFLICT, "this dataset has no failed preparation to retry".into()))?;
+        return Ok(Json(launch(&state, &mut current, job).map_err(crate::training_error)?));
     }
     // the agent writes after the preparation, so training cannot follow it
     if request.writer == Writer::Agent && request.train.is_some() {
@@ -196,17 +236,19 @@ pub async fn start(
         return Err(api_error(StatusCode::BAD_REQUEST, "no songs to prepare".into()));
     }
     // "again" sends the songs back to the start of the step
-    state.training.reset_states(&id, &chosen, request.lyrics == Fill::All, request.style == Fill::All).map_err(crate::training_error)?;
+    state.training.reset_states(&id, &chosen, request.lyrics == Fill::All && !request.skip_asr, request.style == Fill::All).map_err(crate::training_error)?;
     let job = Job {
         dataset: id,
         items: request.items,
         lyrics: request.lyrics != Fill::None,
+        skip_asr: request.skip_asr,
         style: request.style != Fill::None,
         language: request.language,
+        language_resolved: false,
         train: request.train,
         writer: request.writer,
     };
-    Ok(Json(launch(&state, job).map_err(crate::training_error)?))
+    Ok(Json(launch(&state, &mut current, job).map_err(crate::training_error)?))
 }
 
 /// Picks up the preparation a restart cut off, if there was one.
@@ -216,7 +258,8 @@ pub fn resume(state: &AppState) {
     match serde_json::from_slice::<Job>(&bytes) {
         Ok(job) => {
             eprintln!("[OK] resuming the preparation of dataset {}", job.dataset);
-            if let Err(error) = launch(state, job) {
+            let mut current = state.prepare.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Err(error) = launch(state, &mut current, job) {
                 eprintln!("[ERROR] resuming the preparation: {error:#}");
             }
         }
@@ -224,60 +267,52 @@ pub fn resume(state: &AppState) {
     }
 }
 
-fn launch(state: &AppState, job: Job) -> anyhow::Result<PrepareStatus> {
-    let status = PrepareStatus {
-        dataset: job.dataset.clone(),
-        stages: Vec::new(),
-        pending: Vec::new(),
-        failures: Vec::new(),
-        notices: Vec::new(),
-        finished: false,
-        cancelled: false,
-        run: None,
-        device: None,
-        train_after: job.train.is_some(),
-    };
+fn launch(state: &AppState, current: &mut Option<PrepareStatus>, mut job: Job) -> anyhow::Result<PrepareStatus> {
+    let status = PrepareStatus::new(&job);
     // kept on disk first: a job that cannot be kept is not started
     let path = state.training.prepare_job_path();
     std::fs::write(&path, serde_json::to_vec_pretty(&job)?).with_context(|| format!("write {}", path.display()))?;
-    *state.prepare.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(status.clone());
+    *current = Some(status.clone());
     state.prepare_cancel.store(false, Ordering::Relaxed);
     *state.prepare_train.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = job.train.clone();
     let background = state.clone();
     tokio::spawn(async move {
         let shared = background.prepare.clone();
         let id = job.dataset.clone();
-        let hooks = crate::card_hooks(&background).await;
-        (hooks.take)().await;
-        let outcome = run(&background, &job).await;
-        (hooks.give_back)().await;
+        let outcome = run(&background, &mut job).await;
         let cancelled = background.prepare_cancel.load(Ordering::Relaxed);
-        if let Err(error) = &outcome {
-            if !cancelled {
-                fail(&shared, "", "job", format!("{error:#}"));
-            }
-        }
         // finished, stopped or failed: nothing to pick up after a restart
         let _ = std::fs::remove_file(background.training.prepare_job_path());
         let clean = outcome.is_ok()
             && !cancelled
             && shared.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|status| status.failures.is_empty() && !status.notices.contains(&ASSISTANT_MISSING));
         let train = background.prepare_train.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        if outcome.is_err() && !cancelled {
+            job.train = train.clone();
+        }
         if let (true, Writer::Studio, Some(train)) = (clean, job.writer, train) {
             stage(&shared, "training", Vec::new());
-            match crate::start_training_run(&background, &id, &train.name, train.recipe).await {
+            match crate::start_training_run(&background, &id, &train.name, train.recipe, None, train.base_id.as_deref()).await {
                 Ok(run) => update(&shared, |status| status.run = Some(run.id)),
                 Err(error) => fail(&shared, "", "training", error),
             }
         }
-        update(&shared, |status| {
-            status.stages.clear();
-            status.pending.clear();
-            status.finished = true;
-            status.cancelled = cancelled;
-        });
+        finish_job(&shared, job, outcome, cancelled);
     });
     Ok(status)
+}
+
+fn finish_job(shared: &Shared, job: Job, outcome: anyhow::Result<()>, cancelled: bool) {
+    update(shared, |status| {
+        status.stages.clear();
+        status.pending.clear();
+        status.finished = true;
+        status.cancelled = cancelled;
+        if let Err(error) = outcome && !cancelled {
+            status.failures.push(Failure { item: String::new(), step: "job", error: format!("{error:#}") });
+            status.retry = Some(job);
+        }
+    });
 }
 
 #[derive(Debug, Deserialize)]
@@ -303,20 +338,20 @@ pub async fn describe_song_style(State(state): State<AppState>, Path(song_id): P
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, format!("no library song {song_id}")))?;
     crate::refuse_trashed(&song)?;
     let audio = state.library.media_path_for_song(&song).ok_or_else(|| api_error(StatusCode::BAD_REQUEST, format!("{} has no audio", song.title)))?;
-    describe_style_of(&state, audio, &song.lyrics).await
+    describe_style_of(state, audio, song.lyrics).await.map(|description| Json(serde_json::json!(description)))
 }
 
 /// The style of a recording the cover form took from disk (`audio` part), by
 /// ear as for a library song; `lyrics` are the form's words.
 pub async fn describe_recording_style(State(state): State<AppState>, mut multipart: axum::extract::Multipart) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
-    let mut audio: Option<(Vec<u8>, String)> = None;
+    let mut audio = None;
     let mut lyrics = String::new();
     while let Some(field) = multipart.next_field().await.map_err(|error| api_error(StatusCode::BAD_REQUEST, error.to_string()))? {
         match field.name().unwrap_or_default() {
             "audio" => {
                 let name = field.file_name().unwrap_or("recording.wav").to_owned();
                 let bytes = field.bytes().await.map_err(|error| api_error(StatusCode::BAD_REQUEST, error.to_string()))?;
-                audio = Some((bytes.to_vec(), name));
+                audio = Some((bytes, name));
             }
             "lyrics" => lyrics = field.text().await.map_err(|error| api_error(StatusCode::BAD_REQUEST, error.to_string()))?,
             _ => {}
@@ -327,26 +362,59 @@ pub async fn describe_recording_style(State(state): State<AppState>, mut multipa
         return Err(api_error(StatusCode::BAD_REQUEST, "The audio is empty.".into()));
     }
     let extension = std::path::Path::new(&name).extension().and_then(|value| value.to_str()).unwrap_or("wav").to_ascii_lowercase();
-    let path = std::env::temp_dir().join(format!("yue2-describe-{}.{extension}", uuid::Uuid::new_v4().simple()));
-    tokio::fs::write(&path, &bytes).await.map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, format!("write {}: {error}", path.display())))?;
-    let described = describe_style_of(&state, path.clone(), &lyrics).await;
-    let _ = tokio::fs::remove_file(&path).await;
-    described
+    let path = tempfile::Builder::new().prefix("yue2-describe-").suffix(&format!(".{extension}")).tempfile()
+        .map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?.into_temp_path();
+    tokio::fs::write(&path, bytes).await.map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, format!("write {}: {error}", path.display())))?;
+    describe_style_of(state, path, lyrics).await.map(|description| Json(serde_json::json!(description)))
 }
 
-async fn describe_style_of(state: &AppState, audio: std::path::PathBuf, lyrics: &str) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+pub async fn describe_dataset_item(State(state): State<AppState>, Path((dataset, item)): Path<(String, String)>) -> Result<Json<training::Dataset>, (StatusCode, Json<ApiError>)> {
+    let audio = state.training.item_audio(&dataset, &item).map_err(crate::training_error)?;
+    let song = state.training.dataset(&dataset).map_err(crate::training_error)?.items
+        .into_iter().find(|song| song.id == item)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, format!("no song {item} in the dataset")))?;
+    let lyrics = if song.instrumental { String::new() } else { song.lyrics };
+    let description = describe_style_of(state.clone(), audio, lyrics).await?;
+    state.training.update_item(&dataset, &item, training::ItemPatch {
+        style: Some(description.style),
+        style_state: Some(if description.written { training::StyleState::Done } else { training::StyleState::Heard }),
+        heard: Some(Some(description.heard)),
+        ..Default::default()
+    }).map(Json).map_err(crate::training_error)
+}
+
+#[derive(Serialize)]
+struct StyleDescription {
+    style: String,
+    heard: training::HeardNote,
+    #[serde(skip)]
+    written: bool,
+}
+
+async fn describe_style_of(state: AppState, audio: impl AsRef<std::path::Path> + Send + 'static, lyrics: String) -> Result<StyleDescription, (StatusCode, Json<ApiError>)> {
     if !state.training.listen_ready() {
         return Err(api_error(StatusCode::CONFLICT, "auto-describe (MOSS-Music) is not installed; install it on the training page".into()));
     }
+    let Some(exclusive) = wait_for_idle_card(&state, || false).await else { unreachable!("a description has no stop flag") };
+    // A disconnected window must not release the engine while the blocking captioner is still running.
+    tokio::spawn(async move {
+        hear_style(&state, audio.as_ref().to_owned(), &lyrics, exclusive).await
+    }).await.map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+async fn hear_style(state: &AppState, audio: std::path::PathBuf, lyrics: &str, exclusive: tokio::sync::OwnedRwLockWriteGuard<()>) -> Result<StyleDescription, (StatusCode, Json<ApiError>)> {
     // the tempo is measured on the processor, on the studio's ONNX Runtime
     state.lyrics_sync.bind_ort().map_err(|error| api_error(StatusCode::CONFLICT, format!("{error:#}")))?;
     if state.training.active_run().await.is_some() || state.prepare.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().is_some_and(|job| !job.finished) {
         return Err(api_error(StatusCode::CONFLICT, "the card is training or preparing songs; describe once it is free".into()));
     }
 
-    let hooks = crate::card_hooks(state).await;
-    (hooks.take)().await;
-    crate::release_assistant_unless_kept(state).await;
+    let restart = if crate::models_kept(state).await {
+        crate::stop_engine_and_assistant(state).await.map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error))?
+    } else {
+        crate::free_the_card_for_the_engine(state).await;
+        false
+    };
     let hearing = listen::hearing(&crate::hardware::hardware(), crate::processor_chosen(state).await);
     let heard = async {
         if hearing.on_card && crate::hardware::hardware().card_cuda == Some(crate::hardware::CudaBuild::Cuda13) {
@@ -365,11 +433,15 @@ async fn describe_style_of(state: &AppState, audio: std::path::PathBuf, lyrics: 
         .await?
     }
     .await;
-    (hooks.give_back)().await;
+    if restart {
+        crate::restart_engine(state).await.map_err(|error| api_error(StatusCode::BAD_GATEWAY, error))?;
+    }
+    drop(exclusive);
     let (heard, facts) = heard.map_err(|error| api_error(StatusCode::BAD_GATEWAY, format!("{error:#}")))?;
 
     let note = training::HeardNote { genre: heard.genre.clone(), caption: heard.caption.clone(), bpm: facts.bpm };
-    let style = if state.assistant.read().await.available() {
+    let written = state.assistant.read().await.available();
+    let style = if written {
         let instrumental = lyrics.trim().is_empty();
         let written = write_style(state, &heard, &facts, lyrics, instrumental).await;
         crate::release_assistant_unless_kept(state).await;
@@ -377,7 +449,7 @@ async fn describe_style_of(state: &AppState, audio: std::path::PathBuf, lyrics: 
     } else {
         heard_style(&note)
     };
-    Ok(Json(serde_json::json!({ "style": style, "heard": { "genre": note.genre, "caption": note.caption, "bpm": note.bpm } })))
+    Ok(StyleDescription { style, heard: note, written })
 }
 
 /// The notice of a preparation that found songs to write and no assistant.
@@ -502,7 +574,33 @@ fn songs(state: &AppState, job: &Job) -> anyhow::Result<Vec<training::DatasetIte
     Ok(state.training.dataset(&job.dataset)?.items.into_iter().filter(|item| job.items.as_ref().is_none_or(|ids| ids.contains(&item.id))).collect())
 }
 
-async fn run(state: &AppState, job: &Job) -> anyhow::Result<()> {
+async fn wait_for_idle_card(state: &AppState, cancelled: impl Fn() -> bool) -> Option<tokio::sync::OwnedRwLockWriteGuard<()>> {
+    while !cancelled() {
+        // A queued YuE2 song releases its submission lock while it renders.
+        // Leave the lock free while it completes or recovers from a failed attempt.
+        if let Ok(lease) = state.engine_use.clone().try_write_owned()
+            && crate::no_song_rendering(state).await.is_ok()
+        {
+            return Some(lease);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    None
+}
+
+async fn run_on_card(
+    downloads: impl std::future::Future<Output = anyhow::Result<()>>,
+    card: impl std::future::Future<Output = Option<tokio::sync::OwnedRwLockWriteGuard<()>>>,
+    work: impl std::future::Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<()> {
+    downloads.await?;
+    let Some(_exclusive) = card.await else {
+        return Ok(());
+    };
+    work.await
+}
+
+async fn run(state: &AppState, job: &mut Job) -> anyhow::Result<()> {
     use training::{LyricsState, StyleState};
     let shared = state.prepare.clone();
     let cancel = state.prepare_cancel.clone();
@@ -514,58 +612,132 @@ async fn run(state: &AppState, job: &Job) -> anyhow::Result<()> {
     }
     settle_pending(&state.training, job, &shared, can_listen, Passed::Nothing);
 
-    // Binds the machine's ONNX Runtime before anything loads a session
-    if let Err(error) = state.lyrics_sync.bind_ort() {
-        eprintln!("[ERROR] preparation runs without ONNX Runtime: {error:#}");
-    }
-
-    // One model on the card at a time: Whisper, then MOSS, then the assistant
-    let lyric_items: Vec<&training::DatasetItem> = items.iter().filter(|item| job.lyrics && item.lyrics_state == LyricsState::Wanted).collect();
-    let timed = lyrics_branch(state, job, &lyric_items).await?;
+    let mut lyric_items: Vec<&training::DatasetItem> = items.iter().filter(|item| job.lyrics && item.lyrics_state == LyricsState::Wanted).collect();
+    let sheets = lookup_lyrics(state, job, &mut lyric_items).await?;
     if stopped() {
         return Ok(());
     }
-    settle_pending(&state.training, job, &shared, can_listen, Passed::Lyrics);
-    if can_listen && job.style {
-        let style_items: Vec<training::DatasetItem> = songs(state, job)?.into_iter().filter(|item| item.style_state == StyleState::Wanted).collect();
-        listen_branch(state, job, &style_items.iter().collect::<Vec<_>>(), can_listen).await?;
+    lyric_items.retain(|item| needs_recogniser(job, item));
+    if record_recogniser_language(job, &sheets) {
+        let path = state.training.prepare_job_path();
+        crate::replace_studio_settings_file(&path, job).with_context(|| format!("write {}", path.display()))?;
+    }
+    let job = &*job;
+    let language = job.language.clone();
+    let config = state.lyrics_sync_config.read().await.clone();
+    let listen_on_processor = crate::processor_chosen(state).await;
+    let cuda13 = crate::hardware::CudaBuild::Cuda13;
+    let downloads = async {
+        if !lyric_items.is_empty() && config.available() {
+            crate::ensure_local_recogniser(state, &config, &job.dataset).await.context("download the speech recogniser")?;
+        }
+        if !stopped() && can_listen && job.style && items.iter().any(|item| item.style_state == StyleState::Wanted)
+            && !listen_on_processor && crate::hardware::hardware().card_cuda == Some(cuda13)
+        {
+            download_captioner_runtime(&shared, &cancel, state.engine_runtime.downloader(),
+                state.engine_runtime.install_missing_with_cancel(Some(cuda13), training::LISTEN_SCOPE, Some(&stopped)),
+            ).await.context("install cuBLAS for the captioner")?;
+        }
+        Ok(())
+    };
+
+    let work = async {
+        // Binds the machine's ONNX Runtime before anything loads a session
+        if !job.skip_asr || job.style && can_listen {
+            if let Err(error) = state.lyrics_sync.bind_ort() {
+                eprintln!("[ERROR] preparation runs without ONNX Runtime: {error:#}");
+            }
+        }
+
+        // One model on the card at a time: Whisper, then MOSS, then the assistant
+        let timed = lyrics_branch(state, job, &lyric_items, sheets, language, &config).await?;
         if stopped() {
             return Ok(());
         }
-    }
-    settle_pending(&state.training, job, &shared, can_listen, Passed::Listening);
-    // an agent writes what is left found and heard itself
-    if job.writer == Writer::Agent {
-        return Ok(());
-    }
-    // without an assistant nothing lays the lyrics out or writes the styles:
-    // the songs stay found and heard, and the page offers to set one up or
-    // to take them as they are, instead of every song failing on its own
-    let unwritten = songs(state, job)?
-        .iter()
-        .any(|item| (job.lyrics && item.lyrics_state == LyricsState::Found) || (job.style && item.style_state == StyleState::Heard));
-    if unwritten && !state.assistant.read().await.available() {
-        update(&shared, |status| status.notices.push(ASSISTANT_MISSING));
-        return Ok(());
-    }
-    let outcome = async {
-        if job.lyrics {
-            write_lyrics(state, job, &timed, can_listen).await?;
+        settle_pending(&state.training, job, &shared, can_listen, Passed::Lyrics);
+        if can_listen && job.style {
+            let style_items: Vec<training::DatasetItem> = songs(state, job)?.into_iter().filter(|item| item.style_state == StyleState::Wanted).collect();
+            listen_branch(state, job, &style_items.iter().collect::<Vec<_>>(), can_listen, listen_on_processor).await?;
+            if stopped() {
+                return Ok(());
+            }
         }
-        if job.style && !stopped() {
-            write_styles(state, job, can_listen).await?;
+        settle_pending(&state.training, job, &shared, can_listen, Passed::Listening);
+        // an agent writes what is left found and heard itself
+        if job.writer == Writer::Agent {
+            return Ok(());
         }
-        anyhow::Ok(())
-    }
-    .await;
-    crate::release_assistant_unless_kept(state).await;
+        // without an assistant nothing lays the lyrics out or writes the styles:
+        // the songs stay found and heard, and the page offers to set one up or
+        // to take them as they are, instead of every song failing on its own
+        let unwritten = songs(state, job)?
+            .iter()
+            .any(|item| (job.lyrics && item.lyrics_state == LyricsState::Found) || (job.style && item.style_state == StyleState::Heard));
+        if unwritten && !state.assistant.read().await.available() {
+            update(&shared, |status| status.notices.push(ASSISTANT_MISSING));
+            return Ok(());
+        }
+        let outcome = async {
+            if job.lyrics {
+                write_lyrics(state, job, &timed, can_listen).await?;
+            }
+            if job.style && !stopped() {
+                write_styles(state, job, can_listen).await?;
+            }
+            anyhow::Ok(())
+        }
+        .await;
+        crate::release_assistant_unless_kept(state).await;
+        outcome
+    };
+    let card_work = async {
+        if state.training.active_run().await.is_some() {
+            anyhow::bail!("a LoRA is training on the card; prepare songs once it finishes");
+        }
+        let restart = if crate::models_kept(state).await {
+            crate::stop_engine_and_assistant(state).await.map_err(anyhow::Error::msg)?
+        } else {
+            crate::free_the_card_for_the_engine(state).await;
+            false
+        };
+        let outcome = work.await;
+        if restart {
+            outcome.and(crate::restart_engine(state).await.map_err(anyhow::Error::msg))
+        } else {
+            outcome
+        }
+    };
+    run_on_card(downloads, wait_for_idle_card(state, stopped), card_work).await
+}
+
+async fn download_captioner_runtime(
+    shared: &Shared,
+    cancel: &AtomicBool,
+    downloader: &crate::downloads::Downloader,
+    install: impl std::future::Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<()> {
+    stage(shared, "listen", Vec::new());
+    tokio::pin!(install);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(50));
+    let outcome = loop {
+        tokio::select! {
+            outcome = &mut install => break outcome,
+            _ = poll.tick() => {
+                if cancel.load(Ordering::Relaxed) {
+                    downloader.cancel_for(training::LISTEN_SCOPE).await;
+                }
+            }
+        }
+    };
+    end_stage(shared, "listen");
     outcome
 }
 
-/// The lyrics: the databases first, then vocals and Whisper for what none of
-/// them knows. Each song is stored as found the moment its words are there;
-/// gives the timed text of each, which lays out better than the plain lines.
-async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::DatasetItem]) -> anyhow::Result<HashMap<String, String>> {
+fn needs_recogniser(job: &Job, item: &training::DatasetItem) -> bool {
+    !job.skip_asr && item.lyrics_state == training::LyricsState::Wanted
+}
+
+async fn lookup_lyrics(state: &AppState, job: &Job, lyric_items: &mut Vec<&training::DatasetItem>) -> anyhow::Result<Vec<(String, String)>> {
     use training::LyricsState;
     let id = job.dataset.as_str();
     let shared = state.prepare.clone();
@@ -574,7 +746,6 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
     // Lyrics: the databases music players read them from first; only what
     // none of them knows has its vocals separated and is heard by Whisper
     let mut sheets: Vec<(String, String)> = Vec::new();
-    let mut lyric_items = lyric_items.to_vec();
     let lookup: Vec<&training::DatasetItem> = lyric_items.iter().copied().filter(|item| !item.source.starts_with("song:")).collect();
     if !lookup.is_empty() {
         stage(&shared, "lookup", lookup.iter().map(|item| item.id.clone()).collect());
@@ -638,37 +809,79 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
             }
         }
         if stopped() {
-            return Ok(HashMap::new());
+            return Ok(sheets);
         }
         if unreachable > 0 && unreachable == lookup.len() {
             update(&shared, |status| status.notices.push("lyrics_db_unreachable"));
         }
         lyric_items.retain(|item| !known.contains(&item.id));
     }
+    end_stage(&shared, "lookup");
+    Ok(sheets)
+}
 
-    // Whatever the databases did not know: the recogniser chosen under Settings - Karaoke,
-    // told the language the found lyrics are in, since it guesses stylised
-    // Russian as Ukrainian or Belarusian
-    let language = job.language.clone().or_else(|| sung_language(sheets.iter().map(|(_, text)| text.as_str())).map(str::to_string));
+fn record_recogniser_language(job: &mut Job, sheets: &[(String, String)]) -> bool {
+    if job.language_resolved || job.language.is_some() {
+        return false;
+    }
+    job.language = sung_language(sheets.iter().map(|(_, text)| text.as_str())).map(str::to_string);
+    job.language_resolved = true;
+    true
+}
+
+fn has_audible_vocals(samples: &[f32], cancel: &AtomicBool) -> Option<bool> {
+    const FRAME_SAMPLES: usize = 1_600;
+    const MIN_VOICED_SAMPLES: usize = 64_000;
+    let rms_floor = 10.0_f64.powf(-35.0 / 20.0);
+    let mut voiced_samples = 0;
+    for frame in samples.chunks(FRAME_SAMPLES) {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let power = frame.iter().map(|&sample| f64::from(sample).powi(2)).sum::<f64>();
+        let rms = (power / frame.len() as f64).sqrt();
+        if rms >= rms_floor {
+            voiced_samples += frame.len();
+            if voiced_samples >= MIN_VOICED_SAMPLES {
+                return Some(true);
+            }
+        }
+    }
+    Some(false)
+}
+
+fn recognised_instrumental() -> training::ItemPatch {
+    training::ItemPatch {
+        instrumental: Some(true),
+        lyrics: Some(String::new()),
+        lyrics_source: Some("recognised".into()),
+        lyrics_state: Some(training::LyricsState::Done),
+        ..Default::default()
+    }
+}
+
+/// Each song is stored as found as soon as its words are heard. The timed text
+/// is kept for the writer, which lays it out better than the plain lines.
+async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::DatasetItem], sheets: Vec<(String, String)>, language: Option<String>, config: &lyrics_sync::LyricsSyncConfig) -> anyhow::Result<HashMap<String, String>> {
+    use training::LyricsState;
+    let id = job.dataset.as_str();
+    let shared = state.prepare.clone();
+    let cancel = state.prepare_cancel.clone();
+    let stopped = || cancel.load(Ordering::Relaxed);
     let mut transcripts: Vec<(String, String)> = Vec::new();
     if !lyric_items.is_empty() {
-        let config = state.lyrics_sync_config.read().await.clone();
-        if !config.available() || matches!(config.provider, lyrics_sync::AsrProvider::None) {
+        if !config.available() {
             update(&shared, |status| status.notices.push("recogniser_missing"));
-        } else if !crate::ensure_local_recogniser(state, &config, id).await {
-            for item in &lyric_items {
-                fail(&shared, &item.id, "lyrics", "the speech recogniser could not be downloaded");
-            }
         } else {
             // The vocals alone recognise far better than the mix; they are kept
             // with the dataset, where lyric timing reads them too.
-            let mut heard: Vec<(String, PathBuf)> = Vec::new();
+            let mut heard: Vec<(String, PathBuf, bool)> = Vec::new();
             let mut to_separate: Vec<(String, PathBuf, PathBuf)> = Vec::new();
-            for item in &lyric_items {
+            for item in lyric_items {
                 let audio = state.training.item_audio(id, &item.id)?;
                 let vocals = state.training.item_vocals(id, &item.id)?;
                 if vocals.is_file() {
-                    heard.push((item.id.clone(), vocals));
+                    heard.push((item.id.clone(), vocals, true));
                 } else {
                     to_separate.push((item.id.clone(), audio, vocals));
                 }
@@ -697,10 +910,10 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
                             })();
                             match outcome {
                                 // a failed separation still leaves the mix to recognise
-                                Ok(()) => separated.push((item, vocals)),
+                                Ok(()) => separated.push((item, vocals, true)),
                                 Err(error) => {
                                     eprintln!("[ERROR] separating the vocals of {item}: {error:#}");
-                                    separated.push((item, audio));
+                                    separated.push((item, audio, false));
                                 }
                             }
                             progress(&task_shared, "vocals", |done| done + 1);
@@ -712,12 +925,40 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
                 }
                 _ => {
                     for (item, audio, _) in to_separate {
-                        heard.push((item, audio));
+                        heard.push((item, audio, false));
                     }
                 }
             }
-            if stopped() {
-                return Ok(HashMap::new());
+            let training = state.training.clone();
+            let (task_shared, task_cancel, dataset) = (shared.clone(), cancel.clone(), id.to_owned());
+            let heard = tokio::task::spawn_blocking(move || {
+                let mut audible = Vec::with_capacity(heard.len());
+                for (item, path, separated) in heard {
+                    if task_cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if !separated {
+                        audible.push((item, path));
+                        continue;
+                    }
+                    let measured = crate::audio_pcm::decode_mono_16k(&path)
+                        .map(|samples| has_audible_vocals(&samples, &task_cancel));
+                    if task_cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    match measured {
+                        Ok(Some(true)) => audible.push((item, path)),
+                        Ok(Some(false)) => store(&training, &task_shared, &dataset, &item, "lyrics", recognised_instrumental()),
+                        Ok(None) => break,
+                        Err(error) => fail(&task_shared, &item, "lyrics", format!("{error:#}")),
+                    }
+                }
+                audible
+            })
+            .await?;
+            if stopped() || heard.is_empty() {
+                end_stage(&shared, "vocals");
+                return Ok(sheets.into_iter().collect());
             }
 
             stage(&shared, "lyrics", heard.iter().map(|(item, _)| item.clone()).collect());
@@ -727,7 +968,11 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
             let items: Vec<String> = heard.iter().map(|(item, _)| item.clone()).collect();
             let keep = {
                 let (training, shared, found, id) = (state.training.clone(), shared.clone(), found.clone(), id.to_string());
+                let task_cancel = cancel.clone();
                 move |index: usize, words: anyhow::Result<Vec<(f64, String)>>| {
+                    if task_cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
                     let item = &items[index];
                     progress(&shared, "lyrics", |done| done + 1);
                     match words.map_err(|error| format!("{error:#}")).and_then(|words| transcript(&words).ok_or_else(|| lyrics_sync::NO_WORDS.to_string())) {
@@ -741,10 +986,7 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
                         }
                         // no words at all: the song is an instrumental
                         Err(error) if error.contains(lyrics_sync::NO_WORDS) => {
-                            let instrumental = training::ItemPatch { instrumental: Some(true), lyrics: Some(String::new()), lyrics_source: Some("recognised".into()), lyrics_state: Some(LyricsState::Done), ..Default::default() };
-                            if let Err(error) = training.update_item(&id, item, instrumental) {
-                                fail(&shared, item, "lyrics", format!("{error:#}"));
-                            }
+                            store(&training, &shared, &id, item, "lyrics", recognised_instrumental());
                         }
                         Err(error) => fail(&shared, item, "lyrics", error),
                     }
@@ -756,16 +998,21 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
                         if stopped() {
                             return Ok(HashMap::new());
                         }
-                        keep(index, crate::karaoke_words_from_openrouter(state, &config, &path.to_string_lossy(), language.as_deref()).await);
+                        keep(index, crate::karaoke_words_from_openrouter(state, config, path, language.as_deref()).await);
                     }
                 }
                 _ => {
                     let (sync, task_cancel) = (state.lyrics_sync.clone(), cancel.clone());
                     let paths: Vec<PathBuf> = heard.iter().map(|(_, path)| path.clone()).collect();
                     let language = language.clone();
+                    let config = config.clone();
                     let mut keep = keep;
-                    let recognised = tokio::task::spawn_blocking(move || sync.words_many(&config, &paths, language.as_deref(), &mut keep, &task_cancel)).await?;
-                    if recognised == lyrics_sync::Recognised::OnProcessor {
+                    let recognised = tokio::task::spawn_blocking(move || {
+                        (!task_cancel.load(Ordering::Relaxed))
+                            .then(|| sync.words_many(&config, &paths, language.as_deref(), &mut keep, &task_cancel))
+                    })
+                    .await?;
+                    if recognised == Some(lyrics_sync::Recognised::OnProcessor) {
                         update(&shared, |status| status.notices.push("recogniser_on_cpu"));
                     }
                 }
@@ -776,7 +1023,6 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
             transcripts = std::mem::take(&mut *found.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
         }
     }
-    end_stage(&shared, "lookup");
     end_stage(&shared, "vocals");
     end_stage(&shared, "lyrics");
     Ok(sheets.into_iter().chain(transcripts).collect())
@@ -784,7 +1030,7 @@ async fn lyrics_branch(state: &AppState, job: &Job, lyric_items: &[&training::Da
 
 /// The listening: MOSS over every song in one load, the tempo measured
 /// beside it. What it heard is stored with each song the moment it is heard.
-async fn listen_branch(state: &AppState, job: &Job, style_items: &[&training::DatasetItem], can_listen: bool) -> anyhow::Result<()> {
+async fn listen_branch(state: &AppState, job: &Job, style_items: &[&training::DatasetItem], can_listen: bool, listen_on_processor: bool) -> anyhow::Result<()> {
     let id = job.dataset.as_str();
     let shared = state.prepare.clone();
     let cancel = state.prepare_cancel.clone();
@@ -795,10 +1041,7 @@ async fn listen_branch(state: &AppState, job: &Job, style_items: &[&training::Da
         // The captioner is a CUDA 13 build and imports cuBLAS 13 from beside
         // the engine; on a card that build does not run, it runs on the processor
         // the processor chosen in Settings is kept to here too, without the card's cuBLAS
-        let on_card = !crate::processor_chosen(state).await;
-        if on_card && crate::hardware::hardware().card_cuda == Some(crate::hardware::CudaBuild::Cuda13) {
-            state.engine_runtime.install_missing(Some(crate::hardware::CudaBuild::Cuda13)).await.context("install cuBLAS for the captioner")?;
-        } else if on_card {
+        if !listen_on_processor && crate::hardware::hardware().card_cuda != Some(crate::hardware::CudaBuild::Cuda13) {
             update(&shared, |status| status.notices.push("listen_on_cpu"));
         }
         state.lyrics_sync.bind_ort()?;
@@ -849,7 +1092,7 @@ async fn listen_branch(state: &AppState, job: &Job, style_items: &[&training::Da
         }
         let (task_shared, task_cancel, task_facts, task_measured_all) = (shared.clone(), cancel.clone(), facts.clone(), measured_all.clone());
         let (training, dataset_id, task_ids, task_job) = (state.training.clone(), id.to_string(), ids.clone(), job.clone());
-        let hearing = listen::hearing(&crate::hardware::hardware(), crate::processor_chosen(state).await);
+        let hearing = listen::hearing(&crate::hardware::hardware(), listen_on_processor);
         // the card's cuBLAS goes on the captioner's path only when it runs on the card
         let libraries = hearing.on_card.then(crate::engine_bundle_root);
         let log = tokio::task::spawn_blocking(move || {
@@ -1108,6 +1351,136 @@ mod tests {
     use super::*;
 
     #[test]
+    fn silence_and_sub_floor_leakage_are_not_audible_vocals() {
+        let cancel = AtomicBool::new(false);
+        assert_eq!(has_audible_vocals(&vec![0.0; 80_000], &cancel), Some(false));
+        assert_eq!(has_audible_vocals(&vec![0.017; 80_000], &cancel), Some(false));
+    }
+
+    #[test]
+    fn audible_vocals_require_four_seconds_without_rounding_up_a_partial_frame() {
+        let cancel = AtomicBool::new(false);
+        let samples = vec![0.018; 64_000];
+        assert_eq!(has_audible_vocals(&samples, &cancel), Some(true));
+        assert_eq!(has_audible_vocals(&samples[..63_999], &cancel), Some(false));
+    }
+
+    #[test]
+    fn above_floor_vocals_across_quiet_frames_add_up() {
+        let cancel = AtomicBool::new(false);
+        let mut samples: Vec<f32> = [0.03, -0.03].repeat(24_000);
+        samples[16_000..32_000].fill(0.0);
+        samples.extend([0.03, -0.03].repeat(16_000));
+        assert_eq!(has_audible_vocals(&samples, &cancel), Some(true));
+    }
+
+    #[tokio::test]
+    async fn training_download_failure_finishes_prepare_without_taking_the_engine_lease() {
+        let engine_use = Arc::new(tokio::sync::RwLock::new(()));
+        let job = Job {
+            dataset: "dataset".into(), items: Some(vec!["track".into()]), lyrics: true,
+            skip_asr: false, style: true, language: Some("en".into()), language_resolved: false, train: None, writer: Writer::Studio,
+        };
+        let shared = Arc::new(Mutex::new(Some(PrepareStatus::new(&job))));
+        stage(&shared, "lookup", vec!["track".into()]);
+        update(&shared, |status| status.pending.push("track".into()));
+        let outcome = run_on_card(
+            async {
+                // the engine watchdog starts the engine meanwhile: it takes the very lock the card would
+                let _watchdog = engine_use.clone().try_write_owned().expect("the card is free while downloading");
+                tokio::task::yield_now().await;
+                anyhow::bail!("Hugging Face is unreachable");
+            },
+            async { panic!("a failed download must not take the card") },
+            async { panic!("a failed download must not start the models") },
+        ).await.context("download the speech recogniser");
+        finish_job(&shared, job, outcome, false);
+
+        assert!(engine_use.try_write().is_ok());
+        let status = shared.lock().unwrap();
+        let status = status.as_ref().unwrap();
+        assert!(status.finished && !status.cancelled);
+        assert!(status.stages.is_empty() && status.pending.is_empty());
+        let [failure] = status.failures.as_slice() else { panic!("expected a job failure") };
+        assert_eq!((failure.item.as_str(), failure.step), ("", "job"));
+        assert_eq!(failure.error, "download the speech recogniser: Hugging Face is unreachable");
+        assert_eq!(status.retry.as_ref().unwrap().items.as_deref().unwrap(), &[String::from("track")]);
+    }
+
+    #[tokio::test]
+    async fn the_card_is_taken_only_after_the_downloads_and_held_for_the_work() {
+        let engine_use = Arc::new(tokio::sync::RwLock::new(()));
+        let events = Mutex::new(Vec::<&str>::new());
+        let outcome = run_on_card(
+            async {
+                events.lock().unwrap().push("download");
+                assert!(engine_use.clone().try_write_owned().is_ok(), "the lease is free during the download");
+                Ok(())
+            },
+            async {
+                events.lock().unwrap().push("card");
+                engine_use.clone().try_write_owned().ok()
+            },
+            async {
+                events.lock().unwrap().push("work");
+                assert!(engine_use.try_write().is_err(), "the card is held while the work runs");
+                Ok(())
+            },
+        ).await;
+        outcome.unwrap();
+        assert_eq!(*events.lock().unwrap(), ["download", "card", "work"]);
+        assert!(engine_use.try_write().is_ok(), "the card is released after the work");
+    }
+
+    #[tokio::test]
+    async fn training_reports_captioner_runtime_download_and_stop_cancels_it() {
+        use crate::downloads::{Asset, AssetKind, Downloader};
+        let requested = Arc::new(tokio::sync::Notify::new());
+        let app = axum::Router::new().route("/cublas", axum::routing::get({
+            let requested = requested.clone();
+            move || {
+                let requested = requested.clone();
+                async move {
+                    requested.notify_one();
+                    std::future::pending::<&'static str>().await
+                }
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let asset: &'static Asset = Box::leak(Box::new(Asset {
+            id: "captioner-cublas-fixture", label: "Captioner cuBLAS fixture", kind: AssetKind::Model,
+            url: Box::leak(format!("http://{address}/cublas").into_boxed_str()), relative_path: "cublas.bin", bytes: 8,
+            unzip_into: None, marker: "", pick: &[], vram_gb: None, note: "",
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let downloader = Downloader::new(root.path().to_owned())
+            .with_test_http(reqwest::Client::builder().no_proxy().build().unwrap());
+        let job = Job { dataset: "d".into(), items: None, lyrics: false, skip_asr: false, style: true, language: None, language_resolved: false, train: None, writer: Writer::Studio };
+        let shared = Arc::new(Mutex::new(Some(PrepareStatus::new(&job))));
+        let cancel = AtomicBool::new(false);
+        let assets = [asset];
+        let download = download_captioner_runtime(&shared, &cancel, &downloader, downloader.install_all(training::LISTEN_SCOPE, &assets));
+        let stop = async {
+            requested.notified().await;
+            let active = downloader.active_for(training::LISTEN_SCOPE).await.unwrap();
+            assert_eq!((active.done, active.total_bytes), (false, asset.bytes));
+            assert_eq!(shared.lock().unwrap().as_ref().unwrap().stages[0].name, "listen");
+            cancel.store(true, Ordering::Relaxed);
+        };
+        let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async { tokio::join!(download, stop) })
+            .await.expect("Stop must cancel rather than wait for the server");
+        server.abort();
+        assert_eq!(outcome.unwrap_err().to_string(), "cancelled");
+        assert!(!downloader.is_installed(asset));
+        finish_job(&shared, job, Ok(()), cancel.load(Ordering::Relaxed));
+        let status = shared.lock().unwrap();
+        let status = status.as_ref().unwrap();
+        assert!(status.finished && status.cancelled && status.stages.is_empty());
+    }
+
+    #[test]
     fn found_lyrics_taken_as_they_are_lose_only_their_times() {
         assert_eq!(plain_lyrics("[0:12] Среди связок\n\n[1:05] [Смех] ха-ха\nбез времени"), "Среди связок\n[Смех] ха-ха\nбез времени");
     }
@@ -1153,9 +1526,33 @@ mod tests {
     }
 
     #[test]
+    fn training_lyrics_language_uses_this_jobs_lookup_and_survives_retry() {
+        let fresh: Job = serde_json::from_value(serde_json::json!({
+            "dataset": "d", "lyrics": true, "style": false, "language": null,
+        })).unwrap();
+        let english = [("en".into(), "Thanks for all the fish ".repeat(20))];
+        let russian = [("ru".into(), "Ночью в лесу холодно-темно, и горит впотьмах лишь моё окно. ".repeat(6))];
+        for (original, later, expected) in [(&english, &russian, None), (&russian, &english, Some("ru"))] {
+            let mut job = fresh.clone();
+            assert!(record_recogniser_language(&mut job, original));
+            let shared = Arc::new(Mutex::new(Some(PrepareStatus::new(&job))));
+            finish_job(&shared, job, Err(anyhow::anyhow!("download failed")), false);
+            let job = shared.lock().unwrap().as_ref().unwrap().retry.clone().unwrap();
+            assert_eq!(job.language.as_deref(), expected);
+
+            let mut retry: Job = serde_json::from_slice(&serde_json::to_vec(&job).unwrap()).unwrap();
+            assert!(!record_recogniser_language(&mut retry, later));
+            assert_eq!(retry.language.as_deref(), expected);
+        }
+        let mut explicit = Job { language: Some("en".into()), ..fresh };
+        assert!(!record_recogniser_language(&mut explicit, &russian));
+        assert_eq!(explicit.language.as_deref(), Some("en"));
+    }
+
+    #[test]
     fn a_song_leaves_the_queue_once_its_steps_are_behind() {
         use training::{LyricsState as L, StyleState as S};
-        let job = Job { dataset: "d".into(), items: None, lyrics: true, style: true, language: None, train: None, writer: Writer::Studio };
+        let job = Job { dataset: "d".into(), items: None, lyrics: true, skip_asr: false, style: true, language: None, language_resolved: false, train: None, writer: Writer::Studio };
         // found lyrics wait for the writing, whatever else is done
         assert!(has_work(&song(L::Found, S::Done), &job, true, Passed::Listening));
         assert!(!has_work(&song(L::Found, S::Done), &job, true, Passed::Writing));
@@ -1168,6 +1565,30 @@ mod tests {
         // a lyrics-only job leaves the style alone
         let lyrics_only = Job { style: false, ..job.clone() };
         assert!(!has_work(&song(L::Done, S::Heard), &lyrics_only, true, Passed::Nothing));
+    }
+
+    #[test]
+    fn mixed_dataset_can_use_lyrics_found_without_sending_missing_items_to_asr() {
+        use training::{LyricsState as L, StyleState as S};
+        let saved = serde_json::json!({
+            "dataset": "d", "items": null, "lyrics": true, "style": false,
+            "language": null, "train": null, "writer": "studio"
+        });
+        let original: Job = serde_json::from_value(saved).unwrap();
+        assert!(!original.skip_asr);
+        let skip = Job { skip_asr: true, ..original.clone() };
+        let ready = song(L::Done, S::Done);
+        let found = song(L::Found, S::Done);
+        let missing = song(L::Wanted, S::Done);
+        let mixed = [&ready, &found, &missing];
+        assert_eq!(mixed.into_iter().filter(|item| needs_recogniser(&original, item)).count(), 1);
+        assert!(!mixed.into_iter().any(|item| needs_recogniser(&skip, item)));
+        assert!(has_work(&missing, &skip, false, Passed::Nothing)); // database lookup still runs
+        assert!(has_work(&found, &skip, false, Passed::Lyrics)); // found lyrics can be laid out
+        assert!(!has_work(&ready, &skip, false, Passed::Nothing));
+        assert!(!has_work(&missing, &skip, false, Passed::Lyrics));
+        let resumed: Job = serde_json::from_value(serde_json::to_value(&skip).unwrap()).unwrap();
+        assert!(resumed.skip_asr);
     }
 
     #[test]

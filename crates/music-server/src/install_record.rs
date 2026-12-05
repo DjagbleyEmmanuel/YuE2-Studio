@@ -37,12 +37,17 @@ pub struct RecordedFile {
 /// archive that tells its version apart, relative to where the archive
 /// unpacks or picks into, and that file's size in the archive of the pin.
 const KEY_FILES: &[(&str, &str, u64)] = &[
-    ("https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cuda-13.5-x64.zip", "ggml-cuda.dll", 160_740_864),
-    ("https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cuda-12.4-x64.zip", "ggml-cuda.dll", 614_017_024),
-    ("https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-vulkan-x64.zip", "ggml-vulkan.dll", 42_011_136),
-    ("https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cpu-x64.zip", "ggml-cpu-haswell.dll", 1_465_856),
-    ("https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip", "onnxruntime.dll", 17_253_728),
-    ("https://github.com/ggml-org/llama.cpp/releases/download/b12248/cudart-llama-bin-win-cuda-13.5-x64.zip", "cublasLt64_13.dll", 499_102_832),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-cuda-13.5-x64.zip", "ggml-cuda.dll", 220_921_856),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-cuda-12.4-x64.zip", "ggml-cuda.dll", 789_349_376),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-vulkan-x64.zip", "ggml-vulkan.dll", 44_831_232),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-cpu-x64.zip", "ggml-cpu-haswell.dll", 1_503_232),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12887/llama-b12887-bin-win-cuda-13.5-x64.zip", "ggml-cuda.dll", 223_461_376),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12887/llama-b12887-bin-win-cuda-12.4-x64.zip", "ggml-cuda.dll", 800_359_936),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12887/llama-b12887-bin-win-vulkan-x64.zip", "ggml-vulkan.dll", 47_756_800),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12887/llama-b12887-bin-win-cpu-x64.zip", "ggml-cpu-haswell.dll", 1_515_008),
+    ("https://github.com/timoncool/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip", "onnxruntime.dll", 17_253_728),
+    ("https://github.com/timoncool/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip", "onnxruntime.dll", 20_602_168),
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b12556/cudart-llama-bin-win-cuda-13.5-x64.zip", "cublasLt64_13.dll", 499_102_832),
     ("https://github.com/ggml-org/llama.cpp/releases/download/b11236/cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart64_12.dll", 553_984),
     ("https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/libcublas-windows-x86_64-13.5.1.27-archive.zip", "cublasLt64_13.dll", 460_301_424),
     ("https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/libcublas-windows-x86_64-12.9.1.4-archive.zip", "cublasLt64_12.dll", 668_669_952),
@@ -51,10 +56,10 @@ const KEY_FILES: &[(&str, &str, u64)] = &[
     ("https://developer.download.nvidia.com/compute/cudnn/redist/cudnn/windows-x86_64/cudnn-windows-x86_64-8.9.7.29_cuda11-archive.zip", "cudnn64_8.dll", 288_296),
     ("https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl", "cublasLt64_12.dll", 668_673_536),
     // BSRoformer.cpp and transcribe.cpp all-variants archives: the cli/library is one file across the builds, so a build's key is its GPU module (unique by build and version); the processor build, which has none, keeps the cli/library.
-    ("https://github.com/timoncool/BSRoformer.cpp/releases/download/studio-0.1.1/BSRoformer-windows-cuda13-x64.zip", "ggml-cuda.dll", 129_091_584),
-    ("https://github.com/timoncool/BSRoformer.cpp/releases/download/studio-0.1.1/BSRoformer-windows-cpu-x64.zip", "bs_roformer-cli.exe", 183_808),
+    ("https://github.com/timoncool/BSRoformer.cpp/releases/download/studio-0.1.2/BSRoformer-windows-cuda13-x64.zip", "ggml-cuda.dll", 129_633_280),
+    ("https://github.com/timoncool/BSRoformer.cpp/releases/download/studio-0.1.2/BSRoformer-windows-cpu-x64.zip", "bs_roformer-cli.exe", 185_856),
     ("https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cuda13-x64.zip", "ggml-cuda.dll", 140_795_392),
-    ("https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cuda12-x64.zip", "transcribe.dll", dub_tcpp::Build::Cuda12.library_size()),
+    ("https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cuda12-x64.zip", "transcribe.dll", 2_052_096),
     ("https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-vulkan-x64.zip", "ggml-vulkan.dll", 45_308_928),
     ("https://github.com/timoncool/transcribe.cpp/releases/download/engine-0.2.1/transcribe-windows-cpu-x64.zip", "transcribe.dll", 2_054_656),
     // Linux and macOS: the regular file a tar's links point to, under its own versioned name
@@ -80,6 +85,37 @@ pub fn read(record: &Path) -> Option<InstallRecord> {
     }
 }
 
+fn legacy_ort_pin(record: &InstallRecord, url: &str) -> bool {
+    let Some(asset) = url.strip_prefix("https://github.com/timoncool/onnxruntime/releases/download/") else { return false };
+    record.url.strip_prefix("https://github.com/microsoft/onnxruntime/releases/download/") == Some(asset)
+        && crate::pin_sha::sha256(url).is_some_and(|hash| hash == record.sha256)
+}
+
+/// The training and MIDI tools share a sibling directory named hotstep. Older
+/// records stored its absolute path, which still points to the previous Studio
+/// after moving or copying a portable installation.
+fn shared_tools(root: &Path) -> Option<PathBuf> {
+    match root.file_name()?.to_str()? {
+        "training" | "midi" => Some(root.parent()?.join("hotstep")),
+        _ => None,
+    }
+}
+
+fn recorded_path(root: &Path, stored: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let path = Path::new(stored);
+    let plain = |path: &Path| !path.as_os_str().is_empty() && path.components().all(|part| matches!(part, Component::Normal(_)));
+    if plain(path) { return Some(root.join(path)); }
+    let shared = shared_tools(root)?;
+    let suffix = if path.is_absolute() {
+        let legacy = path.ancestors().find(|ancestor| ancestor.file_name().is_some_and(|name| name == "hotstep"))?;
+        path.strip_prefix(legacy).ok()?
+    } else {
+        path.strip_prefix("../hotstep").ok()?
+    };
+    plain(suffix).then(|| shared.join(suffix))
+}
+
 /// Whether the record at `record` says `url` was installed and every file it
 /// put under `root` is there at its size. None when there is no record; false
 /// while an install is under way or was cut off (`begin`), record or not.
@@ -89,9 +125,9 @@ pub fn matches(record: &Path, url: &str, root: &Path) -> Option<bool> {
     }
     let parsed = read(record)?;
     Some(
-        parsed.url == url
+        (parsed.url == url || legacy_ort_pin(&parsed, url))
             && !parsed.files.is_empty()
-            && parsed.files.iter().all(|file| fs::metadata(root.join(&file.path)).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)),
+            && parsed.files.iter().all(|file| recorded_path(root, &file.path).and_then(|path| fs::metadata(path).ok()).is_some_and(|meta| meta.is_file() && meta.len() == file.size)),
     )
 }
 
@@ -130,7 +166,13 @@ pub fn write(record: &Path, url: &str, sha256: &str, files: &[PathBuf], root: &P
         .iter()
         .map(|path| {
             let size = fs::metadata(path).with_context(|| format!("measure {}", path.display()))?.len();
-            let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+            let relative = if let Ok(relative) = path.strip_prefix(root) {
+                relative.to_path_buf()
+            } else {
+                let shared = shared_tools(root).context("installed file is outside its component directory")?;
+                Path::new("../hotstep").join(path.strip_prefix(shared).context("installed file is outside shared HOT-Step tools")?)
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/");
             Ok(RecordedFile { path: relative, size })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -154,7 +196,7 @@ fn remove_if_there(path: &Path) -> Result<()> {
 pub fn remove_earlier(record: &Path, root: &Path, kept: &Path) -> Result<()> {
     if let Some(parsed) = read(record) {
         for file in &parsed.files {
-            let path = root.join(&file.path);
+            let Some(path) = recorded_path(root, &file.path) else { continue };
             if path != kept {
                 if let Err(error) = remove_if_there(&path) {
                     set_aside(&path).with_context(|| format!("{error:#}"))?;
@@ -234,6 +276,34 @@ pub fn sha256_of(path: &Path) -> Result<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn shared_tools_records_follow_the_portable_and_leave_the_original_alone() {
+        let disk = tempfile::tempdir().unwrap();
+        let old = disk.path().join("Studio 4");
+        let new = disk.path().join("Studio 5");
+        for base in [&old, &new] {
+            fs::create_dir_all(base.join("training")).unwrap();
+            fs::create_dir_all(base.join("hotstep/build")).unwrap();
+            fs::write(base.join("hotstep/build/tool"), b"tool").unwrap();
+        }
+        let old_file = old.join("hotstep/build/tool");
+        let record = new.join("training/package.json");
+        let root = new.join("training");
+        let new_file = new.join("hotstep/build/tool");
+        write(&record, "url", "", std::slice::from_ref(&new_file), &root).unwrap();
+        let mut saved = read(&record).unwrap();
+        assert_eq!(saved.files[0].path, "../hotstep/build/tool");
+        assert_eq!(matches(&record, "url", &root), Some(true));
+        saved.files[0].path = old_file.to_string_lossy().to_string();
+        fs::write(&record, serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(matches(&record, "url", &root), Some(true));
+        fs::write(&new_file, b"changed").unwrap();
+        assert_eq!(matches(&record, "url", &root), Some(false));
+        remove_earlier(&record, &root, &root.join("package.zip")).unwrap();
+        assert!(!new_file.exists());
+        assert_eq!(fs::read(old_file).unwrap(), b"tool");
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("install-record-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -290,17 +360,17 @@ mod tests {
     fn every_pinned_windows_archive_names_its_key_file() {
         let archive = |url: &str| url.ends_with(".zip") || url.ends_with(".nupkg");
         let mut missing: Vec<&str> = Vec::new();
-        let downloads = crate::lyrics_sync::ASSETS
-            .iter()
-            .chain(crate::engine_runtime::ASSETS)
+        let downloads = crate::lyrics_sync::assets()
+            .into_iter()
+            .chain(crate::engine_runtime::assets())
             // the builds a studio downloaded before records: CUDA 13 and the processor
             .chain([crate::separation::RoformerBuild::Cuda13, crate::separation::RoformerBuild::Cpu].into_iter().filter_map(crate::separation::roformer_asset));
         for asset in downloads.filter(|asset| asset.kind == crate::downloads::AssetKind::Runtime && archive(asset.url)) {
-            if key_file(asset.url).is_none() {
+            if key_file(asset.url).is_none() && crate::pin_sha::runtime_libraries(asset.url).is_empty() {
                 missing.push(asset.url);
             }
         }
-        for asset in crate::assistant_runtime::ASSETS.iter().filter(|asset| asset.kind == crate::assistant_runtime::AssetKind::Runtime && archive(asset.url)) {
+        for asset in crate::assistant_runtime::assets().into_iter().filter(|asset| asset.kind == crate::assistant_runtime::AssetKind::Runtime && archive(asset.url)) {
             if key_file(asset.url).is_none() {
                 missing.push(asset.url);
             }
@@ -308,12 +378,12 @@ mod tests {
         assert!(missing.is_empty(), "pinned archives without a key file: {missing:#?}");
     }
 
-    /// The key file of the pin that replaces 3.7.0's: llama.cpp b11236 left on disk without a record is not taken
-    /// for b12248.
+    /// A Windows CUDA 13 install of b12248 cannot be adopted as b12556 without a record.
     #[test]
-    fn a_3_7_0_runtime_without_a_record_is_not_taken_for_todays_pin() {
-        let (_, llama) = key_file("https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cuda-13.5-x64.zip").unwrap();
-        assert_ne!(llama, 8_917_504, "b11236's llama-server-impl.dll");
+    fn the_previous_llama_runtime_without_a_record_is_not_taken_for_todays_pin() {
+        let (file, size) = key_file("https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-cuda-13.5-x64.zip").unwrap();
+        assert_eq!(file, "ggml-cuda.dll");
+        assert_ne!(size, 160_740_864, "b12248's ggml-cuda.dll");
     }
 
     /// No two pinned archives share a key: a key file at its size names one build, so another build unpacked in its
@@ -353,5 +423,20 @@ mod tests {
         assert!(song.exists(), "the person's work is not swept, even under a name set_aside gives");
         assert!(named_alike.exists(), "only the names set_aside gives are swept");
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn legacy_ort_record_requires_the_same_pinned_archive() {
+        let root = scratch("ort-mirror-record");
+        let file = root.join("lib.dll");
+        fs::write(&file, b"lib").unwrap();
+        let record = record_path(&root.join("runtime.zip"));
+        let url = "https://github.com/timoncool/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip";
+        let old = url.replace("/timoncool/", "/microsoft/");
+        for (source, hash, accepted) in [(old.clone(), crate::pin_sha::sha256(url).unwrap(), true), (old.clone(), "wrong", false), (old.replace("1.31.1", "1.28.2"), crate::pin_sha::sha256(url).unwrap(), false)] {
+            write(&record, &source, hash, std::slice::from_ref(&file), &root).unwrap();
+            assert_eq!(matches(&record, url, &root), Some(accepted));
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

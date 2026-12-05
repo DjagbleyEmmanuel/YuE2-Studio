@@ -57,241 +57,40 @@ pub struct Asset {
     pub note: &'static str,
 }
 
-pub const ASSETS: &[Asset] = &[
-    Asset {
-        id: "gemma-4-e4b-q4_0",
-        label: "Gemma 4 E4B IT (QAT q4_0)",
-        kind: AssetKind::Model,
-        url: "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
-        relative_path: "models/gemma-4-E4B_q4_0-it.gguf",
-        bytes: 5_154_941_280,
-        unzip_into: None,
-        marker: "",
-        vram_gb: Some(6),
-        note: "The lighter of the two: quantisation-aware training keeps it usable at q4_0.",
-    },
-    Asset {
-        id: "gemma-4-12b-q4_0",
-        label: "Gemma 4 12B IT (QAT q4_0)",
-        kind: AssetKind::Model,
-        url: "https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf",
-        relative_path: "models/gemma-4-12b-it-qat-q4_0.gguf",
-        bytes: 6_975_879_296,
-        unzip_into: None,
-        marker: "",
-        vram_gb: Some(10),
-        note: "Writes noticeably better captions; wants a card that is not already full of the music engine.",
-    },
-    Asset {
-        id: "gemma-4-12b-q5_k_m",
-        label: "Gemma 4 12B IT (Q5_K_M)",
-        kind: AssetKind::Model,
-        url: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cfff751157913579611efad8462ac1be606/gemma-4-12b-it-Q5_K_M.gguf",
-        relative_path: "models/gemma-4-12b-it-Q5_K_M.gguf",
-        bytes: 8_413_576_000,
-        unzip_into: None,
-        marker: "",
-        vram_gb: Some(11),
-        note: "More accurate than q4_0, and it wants a card with room to spare.",
-    },
-    Asset {
-        id: "gemma-4-12b-q6_k",
-        label: "Gemma 4 12B IT (Q6_K)",
-        kind: AssetKind::Model,
-        url: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cfff751157913579611efad8462ac1be606/gemma-4-12b-it-Q6_K.gguf",
-        relative_path: "models/gemma-4-12b-it-Q6_K.gguf",
-        bytes: 9_786_022_720,
-        unzip_into: None,
-        marker: "",
-        vram_gb: Some(12),
-        note: "Closer again to the full model.",
-    },
-    Asset {
-        id: "gemma-4-12b-q8_0",
-        label: "Gemma 4 12B IT (Q8_0)",
-        kind: AssetKind::Model,
-        url: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cfff751157913579611efad8462ac1be606/gemma-4-12b-it-Q8_0.gguf",
-        relative_path: "models/gemma-4-12b-it-Q8_0.gguf",
-        bytes: 12_669_647_680,
-        unzip_into: None,
-        marker: "",
-        vram_gb: Some(15),
-        note: "As close to the original as a quantisation gets. For a card that has nothing else to do.",
-    },
-    #[cfg(windows)]
-    Asset {
-        id: "llama-cuda",
-        label: "llama.cpp runtime (CUDA 13.5)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cuda-13.5-x64.zip",
-        relative_path: "runtime/llama-cuda.zip",
-        bytes: 170_994_198,
-        unzip_into: Some("cuda"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "Needs the CUDA runtime companion below.",
-    },
-    #[cfg(windows)]
-    Asset {
-        id: "llama-cuda-runtime",
-        label: "CUDA runtime for llama.cpp",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/cudart-llama-bin-win-cuda-13.5-x64.zip",
-        relative_path: "runtime/cudart.zip",
-        bytes: 426_314_199,
-        unzip_into: Some("cuda"),
-        marker: "cudart64",
-        vram_gb: None,
-        note: "The CUDA libraries llama.cpp links against.",
-    },
-    // CUDA 13 runs Turing (GTX 16, RTX 20) and newer on driver 580 or later;
-    // an older card or driver takes llama.cpp's CUDA 12.4 build instead
-    #[cfg(windows)]
-    Asset {
-        id: "llama-cuda12",
-        label: "llama.cpp runtime (CUDA 12.4)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cuda-12.4-x64.zip",
-        relative_path: "runtime/llama-cuda12.zip",
-        bytes: 288_964_573,
-        unzip_into: Some("cuda12"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For cards and drivers CUDA 13 does not run: GTX 900 and 10, Tesla V100, drivers before 580. Needs the CUDA runtime companion below.",
-    },
-    #[cfg(windows)]
-    Asset {
-        id: "llama-cuda12-runtime",
-        label: "CUDA 12 runtime for llama.cpp",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b11236/cudart-llama-bin-win-cuda-12.4-x64.zip",
-        relative_path: "runtime/cudart12.zip",
-        bytes: 391_443_627,
-        unzip_into: Some("cuda12"),
-        marker: "cudart64",
-        vram_gb: None,
-        note: "The CUDA 12 libraries llama.cpp links against.",
-    },
-    // Every other card - AMD, Intel, an NVIDIA card CUDA does not run on -
-    // takes llama.cpp's Vulkan build through the card's own driver
-    #[cfg(windows)]
-    Asset {
-        id: "llama-vulkan",
-        label: "llama.cpp runtime (Vulkan)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-vulkan-x64.zip",
-        relative_path: "runtime/llama-vulkan.zip",
-        bytes: 37_891_595,
-        unzip_into: Some("vulkan"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For AMD and Intel cards, and NVIDIA cards CUDA does not run on: the card through Vulkan.",
-    },
-    #[cfg(windows)]
-    Asset {
-        id: "llama-cpu",
-        label: "llama.cpp runtime (CPU)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-win-cpu-x64.zip",
-        relative_path: "runtime/llama-cpu.zip",
-        bytes: 24_930_550,
-        unzip_into: Some("cpu"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For machines without a graphics card, or for choosing the processor. Slow, but it works.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-cuda",
-        label: "llama.cpp runtime (CUDA 13.5)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-ubuntu-cuda-13.5-x64.tar.gz",
-        relative_path: "runtime/llama-cuda.tar.gz",
-        bytes: 169_885_605,
-        unzip_into: Some("cuda"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "Needs the CUDA runtime companion below.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-cuda-runtime",
-        label: "CUDA runtime for llama.cpp",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/cudart-llama-b12248-bin-ubuntu-cuda-13.5-x64.tar.gz",
-        relative_path: "runtime/cudart.tar.gz",
-        bytes: 444_079_115,
-        unzip_into: Some("cuda"),
-        marker: "libcudart",
-        vram_gb: None,
-        note: "The CUDA libraries llama.cpp links against.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-cuda12",
-        label: "llama.cpp runtime (CUDA 12.8)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-ubuntu-cuda-12.8-x64.tar.gz",
-        relative_path: "runtime/llama-cuda12.tar.gz",
-        bytes: 188_303_941,
-        unzip_into: Some("cuda12"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For cards and drivers CUDA 13 does not run: GTX 900 and 10, Tesla V100, drivers before 580. Needs the CUDA runtime companion below.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-cuda12-runtime",
-        label: "CUDA 12 runtime for llama.cpp",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/cudart-llama-b12248-bin-ubuntu-cuda-12.8-x64.tar.gz",
-        relative_path: "runtime/cudart12.tar.gz",
-        bytes: 594_371_484,
-        unzip_into: Some("cuda12"),
-        marker: "libcudart",
-        vram_gb: None,
-        note: "The CUDA 12 libraries llama.cpp links against.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-vulkan",
-        label: "llama.cpp runtime (Vulkan)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-ubuntu-vulkan-x64.tar.gz",
-        relative_path: "runtime/llama-vulkan.tar.gz",
-        bytes: 35_975_646,
-        unzip_into: Some("vulkan"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For AMD and Intel cards, and NVIDIA cards CUDA does not run on: the card through Vulkan.",
-    },
-    #[cfg(target_os = "linux")]
-    Asset {
-        id: "llama-cpu",
-        label: "llama.cpp runtime (CPU)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-ubuntu-x64.tar.gz",
-        relative_path: "runtime/llama-cpu.tar.gz",
-        bytes: 23_157_778,
-        unzip_into: Some("cpu"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "For machines without a graphics card, or for choosing the processor. Slow, but it works.",
-    },
-    #[cfg(target_os = "macos")]
-    Asset {
-        id: "llama-cpu",
-        label: "llama.cpp runtime (Metal)",
-        kind: AssetKind::Runtime,
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12248/llama-b12248-bin-macos-arm64.tar.gz",
-        relative_path: "runtime/llama-cpu.tar.gz",
-        bytes: 16_742_946,
-        unzip_into: Some("cpu"),
-        marker: "llama-server",
-        vram_gb: None,
-        note: "Runs on the Mac's own graphics through Metal, in the memory it shares with the processor.",
-    },
-];
+/// The models and this platform's llama.cpp builds: catalogue entries
+/// (`distribution/components-src/assistant.json`).
+const MODELS: [&str; 5] = ["gemma-4-e4b-q4_0", "gemma-4-12b-q4_0", "gemma-4-12b-q5_k_m", "gemma-4-12b-q6_k", "gemma-4-12b-q8_0"];
+#[cfg(not(target_os = "macos"))]
+const RUNTIMES: &[&str] = &["llama-cuda", "llama-cuda-runtime", "llama-cuda12", "llama-cuda12-runtime", "llama-vulkan", "llama-cpu"];
+#[cfg(target_os = "macos")]
+const RUNTIMES: &[&str] = &["llama-cpu"];
+
+pub fn assets() -> Vec<&'static Asset> {
+    MODELS.iter().chain(RUNTIMES).map(|id| from_catalogue(crate::components::required(id))).collect()
+}
+
+/// A catalogue download as this module's asset, made once per catalogue entry.
+fn from_catalogue(file: &'static crate::downloads::Asset) -> &'static Asset {
+    static MADE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, &'static Asset>>> = std::sync::LazyLock::new(Default::default);
+    let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    made.entry(std::ptr::from_ref(file) as usize).or_insert_with(|| {
+        Box::leak(Box::new(Asset {
+            id: file.id,
+            label: file.label,
+            kind: match file.kind {
+                crate::downloads::AssetKind::Model => AssetKind::Model,
+                crate::downloads::AssetKind::Runtime => AssetKind::Runtime,
+            },
+            url: file.url,
+            relative_path: file.relative_path,
+            bytes: file.bytes,
+            unzip_into: file.unzip_into,
+            marker: file.marker,
+            vram_gb: file.vram_gb,
+            note: file.note,
+        }))
+    })
+}
 
 /// The llama.cpp build this machine's card runs: CUDA 13 on Turing and newer
 /// with driver 580 or later, CUDA 12 on anything older CUDA still runs,
@@ -355,7 +154,7 @@ fn parse_glibc(text: &str) -> Option<(u32, u32)> {
 }
 
 pub fn asset(id: &str) -> Option<&'static Asset> {
-    ASSETS.iter().find(|asset| asset.id == id)
+    assets().into_iter().find(|asset| asset.id == id)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -379,6 +178,7 @@ pub struct RuntimeStatus {
     pub server_path: Option<String>,
     pub installed_models: Vec<String>,
     pub running_model: Option<String>,
+    pub loading_model: Option<String>,
     pub base_url: Option<String>,
     pub assets: Vec<AssetStatus>,
     pub active_download: Option<DownloadProgress>,
@@ -407,10 +207,16 @@ pub struct AssistantRuntime {
 struct RuntimeState {
     download: Option<DownloadProgress>,
     server: Option<RunningServer>,
+    generation: u64,
 }
 
 struct RunningServer {
     child: Child,
+    model_path: PathBuf,
+    binary: PathBuf,
+    context_size: u32,
+    reasoning: String,
+    ready: bool,
     model_id: String,
     base_url: String,
 }
@@ -441,7 +247,7 @@ impl AssistantRuntime {
         }
     }
 
-    fn path_of(&self, asset: &Asset) -> PathBuf {
+    pub(crate) fn path_of(&self, asset: &Asset) -> PathBuf {
         self.root.join(asset.relative_path)
     }
 
@@ -498,8 +304,8 @@ impl AssistantRuntime {
     }
 
     pub fn installed_models(&self) -> Vec<&'static Asset> {
-        ASSETS
-            .iter()
+        assets()
+            .into_iter()
             .filter(|asset| asset.kind == AssetKind::Model && self.is_installed(asset))
             .collect()
     }
@@ -561,16 +367,24 @@ impl AssistantRuntime {
 
     /// Fetched, checked, then what an earlier pin put down goes, and today's is extracted and recorded: the record
     /// makes it count as today's pin.
-    fn finish(asset: &Asset, target: &Path, root: &Path) -> Result<()> {
-        let sha256 = crate::pin_sha::check(asset.url, target)?;
+    fn finish(asset: &Asset, downloaded: &Path, target: &Path, root: &Path) -> Result<()> {
+        let sha256 = crate::pin_sha::check(asset.url, downloaded)?;
+        if downloaded != target {
+            fs::rename(downloaded, target).with_context(|| format!("publish {}", target.display()))?;
+        }
+        Self::record_install(asset, target, target, root, &sha256, false)
+    }
+
+    fn record_install(asset: &Asset, source: &Path, target: &Path, root: &Path, sha256: &str, keep_archive: bool) -> Result<()> {
         let record = crate::install_record::record_path(target);
-        crate::downloads::replace_earlier(&record, root, target)?;
+        crate::downloads::replace_earlier(&record, root, source)?;
         let files = match asset.unzip_into {
-            Some(flavour) => crate::downloads::extract_archive(target, &root.join("runtime").join(flavour))?,
+            Some(flavour) if keep_archive => crate::downloads::unpack_archive(source, &root.join("runtime").join(flavour))?,
+            Some(flavour) => crate::downloads::extract_archive(source, &root.join("runtime").join(flavour))?,
             None => vec![target.to_path_buf()],
         };
         crate::downloads::make_programs_executable(asset.marker, &files)?;
-        crate::install_record::write(&record, asset.url, &sha256, &files, root)
+        crate::install_record::write(&record, asset.url, sha256, &files, root)
     }
 
     /// The files of the asset are on disk, whichever pin put them there.
@@ -604,7 +418,7 @@ impl AssistantRuntime {
     pub async fn status(&self) -> RuntimeStatus {
         // What these weigh is the servers' business, not a constant compiled in
         // here; the answers arrive in time for the next poll.
-        crate::sizes::ask(&self.http, ASSETS.iter().map(|asset| asset.url.to_string()).collect());
+        crate::sizes::ask(&self.http, assets().into_iter().map(|asset| asset.url.to_string()).collect());
         let mut state = self.state.lock().await;
         if state.server.as_mut().is_some_and(|server| !server.is_alive()) {
             state.server = None;
@@ -616,10 +430,11 @@ impl AssistantRuntime {
             ready: server_path.is_some() && !models.is_empty(),
             server_path: server_path.map(|path| path.display().to_string()),
             installed_models: models.iter().map(|asset| asset.id.to_string()).collect(),
-            running_model: state.server.as_ref().map(|server| server.model_id.clone()),
-            base_url: state.server.as_ref().map(|server| server.base_url.clone()),
-            assets: ASSETS
-                .iter()
+            running_model: state.server.as_ref().filter(|server| server.ready).map(|server| server.model_id.clone()),
+            loading_model: state.server.as_ref().filter(|server| !server.ready).map(|server| server.model_id.clone()),
+            base_url: state.server.as_ref().filter(|server| server.ready).map(|server| server.base_url.clone()),
+            assets: assets()
+                .into_iter()
                 .map(|asset| AssetStatus {
                     id: asset.id,
                     label: asset.label,
@@ -688,18 +503,27 @@ impl AssistantRuntime {
         for id in ids {
             assets.push(asset(id).ok_or_else(|| anyhow!("unknown assistant asset: {id}"))?);
         }
+        self.install_set(assets, None).await
+    }
+
+    pub(crate) async fn install_local_archive(&self, asset: &'static Asset, source: &Path) -> Result<()> {
+        anyhow::ensure!(asset.unzip_into.is_some() && crate::pin_sha::sha256(asset.url).is_some(), "assistant runtime has no pinned archive");
+        self.install_set(vec![asset], Some(source)).await
+    }
+
+    async fn install_set(&self, assets: Vec<&'static Asset>, source: Option<&Path>) -> Result<()> {
         let pending: Vec<&'static Asset> = assets.into_iter().filter(|asset| !self.is_installed(asset)).collect();
         if pending.is_empty() {
             return Ok(());
         }
 
-        self.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
         let total: u64 = pending.iter().map(|asset| asset.bytes).sum();
-        {
+        let _activity = {
             let mut state = self.state.lock().await;
             if state.download.as_ref().is_some_and(|progress| !progress.done && progress.error.is_none()) {
                 bail!("another assistant download is already running");
             }
+            self.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
             state.download = Some(DownloadProgress {
                 asset_id: if pending.len() == 1 { pending[0].id.to_string() } else { crate::downloads::SET.to_string() },
                 downloaded_bytes: 0,
@@ -707,7 +531,8 @@ impl AssistantRuntime {
                 done: false,
                 error: None,
             });
-        }
+            crate::chunked::track_download()
+        };
 
         // Sequential on purpose: the model is most of the set, and the two
         // runtime files are small enough that fetching them at the same time
@@ -716,9 +541,17 @@ impl AssistantRuntime {
         let mut failure = None;
         for asset in &pending {
             let target = self.path_of(asset);
-            let outcome = match download_asset(&self.http, asset, &target, &self.state, base, self.cancel.clone()).await {
-                Ok(()) => finish_apart(asset, &target, &self.root).await,
-                Err(error) => Err(error),
+            let outcome = if let Some(source) = source {
+                let (root, source, asset) = (self.root.clone(), source.to_owned(), *asset);
+                tokio::task::spawn_blocking(move || {
+                    let sha = crate::pin_sha::check(asset.url, &source)?;
+                    Self::record_install(asset, &source, &target, &root, &sha, true)
+                }).await.map_err(anyhow::Error::from).and_then(|outcome| outcome)
+            } else {
+                match download_asset(&self.http, asset, &target, &self.state, base, self.cancel.clone()).await {
+                    Ok(downloaded) => finish_apart(asset, downloaded, &target, &self.root).await,
+                    Err(error) => Err(error),
+                }
             };
             if let Err(error) = outcome {
                 failure = Some(error);
@@ -731,7 +564,6 @@ impl AssistantRuntime {
         }
 
         let outcome = match failure {
-            Some(_) if self.cancel.load(std::sync::atomic::Ordering::Relaxed) => Err(anyhow!("cancelled")),
             Some(error) => Err(error),
             None => Ok(()),
         };
@@ -749,11 +581,12 @@ impl AssistantRuntime {
     /// interrupted file resumes from what is already on disk.
     pub async fn install(&self, id: &str) -> Result<()> {
         let asset = asset(id).ok_or_else(|| anyhow!("unknown assistant asset: {id}"))?;
-        {
+        let activity = {
             let mut state = self.state.lock().await;
             if state.download.as_ref().is_some_and(|progress| !progress.done && progress.error.is_none()) {
                 bail!("another assistant download is already running");
             }
+            self.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
             state.download = Some(DownloadProgress {
                 asset_id: asset.id.to_string(),
                 downloaded_bytes: self.partial_bytes(asset),
@@ -761,15 +594,18 @@ impl AssistantRuntime {
                 done: false,
                 error: None,
             });
-        }
+            crate::chunked::track_download()
+        };
 
         let target = self.path_of(asset);
         let http = self.http.clone();
         let state = self.state.clone();
         let root = self.root.clone();
+        let cancel = self.cancel.clone();
         tokio::spawn(async move {
-            let outcome = match download_asset(&http, asset, &target, &state, 0, Arc::new(std::sync::atomic::AtomicBool::new(false))).await {
-                Ok(()) => finish_apart(asset, &target, &root).await,
+            let _activity = activity;
+            let outcome = match download_asset(&http, asset, &target, &state, 0, cancel).await {
+                Ok(downloaded) => finish_apart(asset, downloaded, &target, &root).await,
                 Err(error) => Err(error),
             };
             if let Some(progress) = state.lock().await.download.as_mut() {
@@ -820,10 +656,17 @@ impl AssistantRuntime {
             .server_binary()
             .ok_or_else(|| anyhow!("the llama.cpp runtime is not installed yet"))?;
 
+        let reasoning = reasoning.unwrap_or("").trim();
         let mut state = self.state.lock().await;
         if let Some(server) = state.server.as_mut() {
-            if server.model_id == model_id && server.is_alive() {
-                return Ok(server.base_url.clone());
+            if server.model_path == model_path && server.binary == binary && server.context_size == context_size
+                && server.reasoning == reasoning && server.is_alive()
+            {
+                let base_url = server.base_url.clone();
+                if server.ready { return Ok(base_url); }
+                let generation = state.generation;
+                drop(state);
+                return self.wait_ready(base_url, generation).await;
             }
         }
         state.server = None;
@@ -831,6 +674,10 @@ impl AssistantRuntime {
         let port = free_port()?;
         music_core::process::runtime_beside(&binary);
         let mut command = Command::new(&binary);
+        if !cfg!(target_os = "macos") && binary.parent().and_then(Path::file_name).is_none_or(|folder| folder != "cpu") {
+            let plan = crate::cached_engine_gpu().map_err(anyhow::Error::msg)?;
+            apply_gpu_plan(&mut command, &binary, &plan)?;
+        }
         if let Some(path) = music_core::process::own_libraries_first(&binary) {
             command.env("LD_LIBRARY_PATH", path);
         }
@@ -870,7 +717,7 @@ impl AssistantRuntime {
         // The same setting the cloud path sends as `reasoning.effort`, in the
         // terms this server understands: whether to think at all, and for how
         // many tokens.
-        match reasoning.map(str::trim).unwrap_or("") {
+        match reasoning {
             "" | "off" | "none" => {
                 command.arg("--reasoning").arg("off");
             }
@@ -894,35 +741,43 @@ impl AssistantRuntime {
             .with_context(|| format!("start llama-server {}", binary.display()))?;
         music_core::process::adopt(&child);
         let base_url = format!("http://127.0.0.1:{port}/v1");
-        let server = RunningServer { child, model_id: model_id.clone(), base_url: base_url.clone() };
-        state.server = Some(server);
+        state.generation += 1;
+        let generation = state.generation;
+        state.server = Some(RunningServer {
+            child, model_path, binary, context_size, reasoning: reasoning.to_owned(), ready: false, model_id, base_url: base_url.clone(),
+        });
         drop(state);
+        self.wait_ready(base_url, generation).await
+    }
+
+    async fn wait_ready(&self, base_url: String, generation: u64) -> Result<String> {
 
         // Loading several gigabytes into VRAM is not instant.
-        let health = format!("http://127.0.0.1:{port}/health");
+        let health = format!("{}/health", base_url.trim_end_matches("/v1"));
         let deadline = Instant::now() + Duration::from_secs(300);
         while Instant::now() < deadline {
-            if self.http.get(&health).timeout(Duration::from_secs(2)).send().await.is_ok_and(|response| response.status().is_success()) {
+            let healthy = self.http.get(&health).timeout(Duration::from_secs(2)).send().await.is_ok_and(|response| response.status().is_success());
+            let mut state = self.state.lock().await;
+            if state.generation != generation { bail!("the writing assistant model changed while it was loading"); }
+            let Some(server) = state.server.as_mut() else { bail!("the writing assistant was stopped while it was loading"); };
+            if !server.is_alive() {
+                state.server = None;
+                bail!("llama-server exited before it became ready:\n{}", self.log_tail());
+            }
+            if healthy {
+                server.ready = true;
+                drop(state);
                 match self.device_lines() {
                     Ok(lines) => lines.iter().for_each(|line| eprintln!("[assistant] {line}")),
                     Err(error) => eprintln!("[ERROR] the assistant's log {} could not be read: {error}", self.log_path().display()),
                 }
                 return Ok(base_url);
             }
-            {
-                let mut state = self.state.lock().await;
-                let Some(server) = state.server.as_mut() else {
-                    bail!("the writing assistant was stopped while it was loading");
-                };
-                if server.child.try_wait().ok().flatten().is_some() {
-                    state.server = None;
-                    drop(state);
-                    bail!("llama-server exited before it became ready:\n{}", self.log_tail());
-                }
-            }
+            drop(state);
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
-        self.stop().await;
+        let mut state = self.state.lock().await;
+        if state.generation == generation && state.server.as_ref().is_some_and(|server| !server.ready) { state.server = None; }
         bail!("llama-server did not become ready in time")
     }
 
@@ -947,6 +802,12 @@ impl AssistantRuntime {
 /// piece by piece, resumable down to the last sixteen megabytes. A seven
 /// gigabyte model over one connection was the studio waiting on a single TCP
 /// stream for no reason.
+async fn wait_for_cancel(cancel: &std::sync::atomic::AtomicBool) {
+    while !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 async fn download_asset(
     http: &reqwest::Client,
     asset: &Asset,
@@ -954,7 +815,8 @@ async fn download_asset(
     state: &Arc<Mutex<RuntimeState>>,
     base: u64,
     cancel: Arc<std::sync::atomic::AtomicBool>,
-) -> Result<()> {
+) -> Result<PathBuf> {
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) { bail!("cancelled"); }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }
@@ -965,11 +827,15 @@ async fn download_asset(
         _ => pinned_size && crate::downloads::holds_todays(false, asset.url, target).await,
     };
     if todays {
-        return Ok(());
+        return Ok(target.to_path_buf());
     }
 
     let url = crate::net::model_url(asset.url);
-    let (plan, url) = crate::chunked::probe(http, &url).await?;
+    let (plan, url) = tokio::select! {
+        biased;
+        () = wait_for_cancel(&cancel) => bail!("cancelled"),
+        result = crate::chunked::probe(http, &url) => result?,
+    };
     if plan.total > 0 {
         crate::sizes::learn(asset.url, plan.total);
     }
@@ -999,19 +865,33 @@ async fn download_asset(
     if plan.total > 0 && size != plan.total {
         bail!("{} has {size} bytes, the server said {}", asset.label, plan.total);
     }
-    fs::rename(&part, target).with_context(|| format!("publish {}", target.display()))?;
-    Ok(())
+    Ok(part)
 }
 
 /// `AssistantRuntime::finish` off the async workers: it hashes the whole download, gigabytes for a model.
-async fn finish_apart(asset: &'static Asset, target: &Path, root: &Path) -> Result<()> {
+async fn finish_apart(asset: &'static Asset, downloaded: PathBuf, target: &Path, root: &Path) -> Result<()> {
     let (target, root) = (target.to_path_buf(), root.to_path_buf());
-    tokio::task::spawn_blocking(move || AssistantRuntime::finish(asset, &target, &root)).await.map_err(|error| anyhow!("the download's check stopped: {error}"))?
+    tokio::task::spawn_blocking(move || AssistantRuntime::finish(asset, &downloaded, &target, &root)).await.map_err(|error| anyhow!("the download's check stopped: {error}"))?
 }
 
 fn free_port() -> Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0").context("reserve a port for llama-server")?;
     Ok(listener.local_addr()?.port())
+}
+
+/// llama-server runs on the card the plan chose: its Vulkan device when the plan or the runtime folder is Vulkan, else
+/// the CUDA card, else on none.
+fn apply_gpu_plan(command: &mut Command, binary: &Path, plan: &crate::EngineOptions) -> Result<()> {
+    use music_engine::yue_server::{ChildGpu, apply_child_gpu};
+    if binary.parent().and_then(Path::file_name).is_some_and(|folder| folder == "vulkan") || plan.uses_vulkan() {
+        let card = plan.resolved_vulkan_gpu.as_ref().context("The selected GPU has no Vulkan device for llama-server")?;
+        apply_child_gpu(command, ChildGpu::Vulkan(&format!("Vulkan{}", card.index)));
+    } else if let Some(card) = &plan.resolved_cuda_gpu {
+        apply_child_gpu(command, ChildGpu::Cuda(&card.uuid));
+    } else {
+        command.args(["--device", "none"]);
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -1028,6 +908,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn llama_server_gets_the_planned_card_of_its_runtime() {
+        use crate::EngineOptions;
+        use crate::gpu_plan_fixtures::{UUID, args, cuda, env, vulkan};
+        use std::ffi::OsStr;
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let server = |folder: &str| Path::new("runtime").join(folder).join("llama-server");
+
+        let mut command = Command::new("llama-server");
+        apply_gpu_plan(&mut command, &server("cuda12"), &cuda((8, 9), Some(crate::hardware::CudaBuild::Cuda12))).unwrap();
+        assert_eq!(env(&command, "CUDA_VISIBLE_DEVICES"), Some(OsStr::new(UUID)));
+        assert_eq!(env(&command, "CUDA_DEVICE_ORDER"), Some(OsStr::new("PCI_BUS_ID")));
+        assert!(args(&command).is_empty());
+
+        let mut command = Command::new("llama-server");
+        apply_gpu_plan(&mut command, &server("vulkan"), &vulkan()).unwrap();
+        assert_eq!(args(&command), ["--device", "Vulkan1"]);
+        assert_eq!(env(&command, "CUDA_VISIBLE_DEVICES"), None);
+
+        let mut command = Command::new("llama-server");
+        let error = apply_gpu_plan(&mut command, &server("vulkan"), &cuda((8, 9), None)).unwrap_err();
+        assert!(error.to_string().contains("no Vulkan device"), "{error}");
+
+        let mut command = Command::new("llama-server");
+        apply_gpu_plan(&mut command, &server("cpu"), &EngineOptions::default()).unwrap();
+        assert_eq!(args(&command), ["--device", "none"]);
+    }
+
+    #[test]
     fn a_cuda_card_runs_vulkan_where_glibc_is_older_than_the_cuda_build_needs() {
         assert_eq!(parse_glibc("2.35"), Some((2, 35)));
         assert_eq!(parse_glibc("2.39\n"), Some((2, 39)));
@@ -1042,29 +952,87 @@ mod tests {
         assert_eq!(flavour_for(Some("vulkan"), Some((2, 35))), Some("vulkan"));
     }
 
+    #[test]
+    fn rejecting_a_corrupt_assistant_download_preserves_the_previous_file() {
+        let root = tempfile::tempdir().unwrap();
+        let model = assets().into_iter().find(|asset| asset.kind == AssetKind::Model).unwrap();
+        let target = root.path().join(model.relative_path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"previous model").unwrap();
+        let part = target.with_extension("part");
+        fs::write(&part, b"invalid replacement").unwrap();
+
+        let error = AssistantRuntime::finish(model, &part, &target, root.path()).unwrap_err();
+        assert!(error.to_string().contains("SHA-256"));
+        assert_eq!(fs::read(&target).unwrap(), b"previous model");
+        assert!(!part.exists());
+    }
+
+    #[tokio::test]
+    async fn a_pending_assistant_probe_keeps_the_studio_busy_and_responds_to_cancel() {
+        let directory = tempfile::tempdir().unwrap();
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut runtime = AssistantRuntime::new(directory.path());
+        runtime.http = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{}", proxy.local_addr().unwrap())).unwrap())
+            .build().unwrap();
+
+        runtime.install("llama-cpu").await.unwrap();
+        let (_connection, _) = tokio::time::timeout(Duration::from_secs(3), proxy.accept())
+            .await.unwrap().unwrap();
+        assert!(!runtime.status().await.active_download.unwrap().done);
+        assert!(crate::chunked::downloading());
+        runtime.cancel();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let status = runtime.status().await.active_download.unwrap();
+                if status.done {
+                    assert_eq!(status.error.as_deref(), Some("cancelled"));
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_assistant_archive_install_reaches_its_ended_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = AssistantRuntime::new(directory.path());
+        let source = directory.path().join("missing.tar.gz");
+        let asset = asset("llama-cpu").unwrap();
+
+        assert!(runtime.install_set(vec![asset], Some(&source)).await.is_err());
+        let ended = runtime.status().await.active_download.unwrap();
+        assert!(ended.done);
+        assert!(ended.error.is_some());
+    }
+
     /// llama.cpp is pinned to one build so a working setup keeps working.
-    const LLAMA_BUILD: &str = "b12248";
-    /// The Windows CUDA 12.4 runtime carries no build number in its name and is the
-    /// same bytes in every build since: it stays at the build that first shipped
-    /// it, so an update of llama.cpp does not fetch 390 MB of the same files.
+    const LLAMA_BUILD: &str = "b12887";
+    /// The Windows CUDA runtimes carry no build number in their names and are
+    /// byte-identical to the b12887 assets: each stays at the build that first shipped
+    /// it, so an update of llama.cpp does not fetch 390 or 426 MB of the same files.
     #[cfg(windows)]
     const CUDART12_BUILD: &str = "b11236";
+    #[cfg(windows)]
+    const CUDART13_BUILD: &str = "b12556";
 
     #[test]
     fn every_asset_has_a_size_and_a_distinct_id() {
-        for entry in ASSETS {
+        for entry in assets() {
             assert!(entry.bytes > 0, "{} has no size", entry.id);
-            assert_eq!(ASSETS.iter().filter(|other| other.id == entry.id).count(), 1);
+            assert_eq!(assets().into_iter().filter(|other| other.id == entry.id).count(), 1);
             assert!(entry.url.starts_with("https://"), "{} is not fetched over https", entry.id);
         }
-        assert!(ASSETS.iter().any(|entry| entry.kind == AssetKind::Model));
-        assert!(ASSETS.iter().any(|entry| entry.kind == AssetKind::Runtime));
+        assert!(assets().into_iter().any(|entry| entry.kind == AssetKind::Model));
+        assert!(assets().into_iter().any(|entry| entry.kind == AssetKind::Runtime));
     }
 
     /// A model is fetched from a pinned revision: the repository's latest files can be other builds under the same name.
     #[test]
     fn every_model_is_pinned_to_a_revision() {
-        for entry in ASSETS.iter().filter(|entry| entry.kind == AssetKind::Model) {
+        for entry in assets().into_iter().filter(|entry| entry.kind == AssetKind::Model) {
             assert!(entry.url.contains("/resolve/") && !entry.url.contains("/resolve/main/"), "{} is not pinned", entry.url);
         }
     }
@@ -1093,12 +1061,19 @@ mod tests {
 
     #[test]
     fn the_runtime_is_pinned_to_one_llama_cpp_build() {
-        for entry in ASSETS.iter().filter(|entry| entry.kind == AssetKind::Runtime) {
+        for entry in assets().into_iter().filter(|entry| entry.kind == AssetKind::Runtime) {
             #[cfg(windows)]
-            let build = if entry.url.contains("/cudart-llama-bin-win-cuda-12.4-") { CUDART12_BUILD } else { LLAMA_BUILD };
+            let build = if entry.url.contains("/cudart-llama-bin-win-cuda-12.4-") {
+                CUDART12_BUILD
+            } else if entry.url.contains("/cudart-llama-bin-win-cuda-13.5-") {
+                CUDART13_BUILD
+            } else {
+                LLAMA_BUILD
+            };
             #[cfg(not(windows))]
             let build = LLAMA_BUILD;
             assert!(entry.url.contains(&format!("/download/{build}/")), "{} is not pinned", entry.id);
+            assert!(crate::pin_sha::sha256(entry.url).is_some(), "{} has no pinned digest", entry.id);
             assert!(entry.unzip_into.is_some(), "{} has nowhere to extract to", entry.id);
             assert!(!entry.marker.is_empty(), "{} has no proof of extraction", entry.id);
         }

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>YuE2 Studio — músicas inteiras com partitura editável, na sua própria placa gráfica</title>
-<meta name="description" content="Um estúdio de secretária para o modelo de canções YuE2: entram o estilo e a letra, sai uma música inteira com voz e a sua partitura. Versões, repetição exata, karaoke. Um só executável, sem Python, funciona offline em placas NVIDIA." />
+<title>YuE2 Studio — crie música com YuE2, ACE-Step e MiniMax</title>
+<meta name="description" content="Crie músicas com YuE2, ACE-Step e MiniMax num único estúdio. Importe faixas e listas de reprodução, compare versões e experimente outras vozes com RVC." />
 <link rel="canonical" href="https://timoncool.github.io/YuE2-Studio/pt.html" />
 <link rel="alternate" hreflang="en" href="https://timoncool.github.io/YuE2-Studio/" />
 <link rel="alternate" hreflang="ru" href="https://timoncool.github.io/YuE2-Studio/ru.html" />
@@ -12,22 +12,23 @@
 <link rel="alternate" hreflang="ja" href="https://timoncool.github.io/YuE2-Studio/ja.html" />
 <link rel="alternate" hreflang="ko" href="https://timoncool.github.io/YuE2-Studio/ko.html" />
 <link rel="alternate" hreflang="pt" href="https://timoncool.github.io/YuE2-Studio/pt.html" />
+<link rel="alternate" hreflang="hu" href="https://timoncool.github.io/YuE2-Studio/hu.html" />
 <link rel="alternate" hreflang="x-default" href="https://timoncool.github.io/YuE2-Studio/" />
 <link rel="icon" type="image/png" href="logo.png" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="YuE2 Studio" />
-<meta property="og:title" content="YuE2 Studio — músicas inteiras com partitura editável, na sua própria placa gráfica" />
-<meta property="og:description" content="Um estúdio de secretária para o modelo de canções YuE2: entram o estilo e a letra, sai uma música inteira com voz e a sua partitura. Versões, repetição exata, karaoke. Um só executável, sem Python, funciona offline em placas NVIDIA." />
+<meta property="og:title" content="YuE2 Studio — crie música com YuE2, ACE-Step e MiniMax" />
+<meta property="og:description" content="Crie músicas com YuE2, ACE-Step e MiniMax num único estúdio. Importe faixas e listas de reprodução, compare versões e experimente outras vozes com RVC." />
 <meta property="og:url" content="https://timoncool.github.io/YuE2-Studio/pt.html" />
 <meta property="og:locale" content="pt" />
 <meta property="og:image" content="https://timoncool.github.io/YuE2-Studio/og-pt.jpg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Músicas inteiras com partitura editável, na sua própria placa gráfica" />
+<meta property="og:image:alt" content="YuE2, ACE-Step e MiniMax num único estúdio de música" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/YuE2-Studio/og-pt.jpg" />
 <link rel="preload" as="image" href="screenshots/pt-01-create.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","@id":"https://timoncool.github.io/YuE2-Studio/#app","name":"YuE2 Studio","url":"https://timoncool.github.io/YuE2-Studio/pt.html","inLanguage":"pt","description":"Um estúdio de secretária para o modelo de canções YuE2: entram o estilo e a letra, sai uma música inteira com voz e a sua partitura. Versões, repetição exata, karaoke. Um só executável, sem Python, funciona offline em placas NVIDIA.","applicationCategory":"MultimediaApplication","applicationSubCategory":"AI music generation","operatingSystem":"Windows 10, Windows 11","softwareVersion":"4.1.0","fileSize":"331 MB","downloadUrl":"https://github.com/timoncool/YuE2-Studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/YuE2-Studio/og-pt.jpg","screenshot":"https://timoncool.github.io/YuE2-Studio/screenshots/pt-01-create.webp","codeRepository":"https://github.com/timoncool/YuE2-Studio","sameAs":["https://github.com/timoncool/YuE2-Studio"],"author":{"@id":"https://github.com/timoncool#person"},"dateModified":"2026-11-16"},{"@type":"Person","@id":"https://github.com/timoncool#person","name":"Nerual Dreming","url":"https://github.com/timoncool","sameAs":["https://github.com/timoncool","https://t.me/nerual_dreming","https://x.com/nerualdreming","https://artgeneration.me"]},{"@type":"FAQPage","inLanguage":"pt","mainEntity":[{"@type":"Question","name":"De que placa gráfica preciso?","acceptedAnswer":{"@type":"Answer","text":"Windows 10/11 x64 e uma placa gráfica com 6 GB de VRAM: NVIDIA (GTX 900 ou mais recente) em CUDA; AMD e Intel em Vulkan são experimentais. Os modelos são descarregados de dentro do estúdio quando o decidir. Um conjunto que funciona é o modelo principal YuE2-3B e o VAE; o SheetSage2 é opcional e só é preciso para versões. Os tamanhos incluem o SheetSage2. O estúdio pré-seleciona o conjunto que a sua placa consegue correr, mas a transferência é sempre decisão sua. Cada ficheiro é verificado por SHA-256 contra uma revisão fixa do Hugging Face, e uma transferência interrompida é retomada."}},{"@type":"Question","name":"É gratuito?","acceptedAnswer":{"@type":"Answer","text":"Sim. O estúdio é gratuito e de código aberto, e os modelos descarregam-se gratuitamente de dentro dele."}},{"@type":"Question","name":"Funciona offline? A minha música é enviada para algum lado?","acceptedAnswer":{"@type":"Answer","text":"A sua música é sua, e fica no seu disco. Sem conta: Não há nada em que se registar. Sem telemetria: O estúdio não comunica o que gera. A nuvem é opcional: Nada sai da máquina até acrescentar uma chave, e depois só para essa função."}},{"@type":"Question","name":"Posso usar as músicas que faço?","acceptedAnswer":{"@type":"Answer","text":"O estúdio e o yue2.cpp são MIT. Os pesos do YuE2-3B e do YuE2 VAE são CC BY-NC 4.0 com uma permissão para criadores individuais: músicos e criadores que trabalham por conta própria podem vender e monetizar as músicas que fazem; as empresas precisam de uma licença dos autores. O SheetSage2, usado nas versões, é CC BY-NC 4.0."}},{"@type":"Question","name":"Posso treiná-lo no meu próprio estilo?","acceptedAnswer":{"@type":"Answer","text":"Músicas de um artista ou de um estilo tornam-se uma LoRA na sua placa, com o treinador e a receita do HOT-Step. Todas as definições são editáveis, e os conjuntos de dados passam entre este estúdio e o MiniMax Music3 Studio."}},{"@type":"Question","name":"Um agente de IA pode usá-lo?","acceptedAnswer":{"@type":"Answer","text":"Ligue o Claude Code, o Claude Desktop ou o Cursor e o agente faz tudo o que o estúdio faz: escreve e cria músicas, enche um conjunto de dados e treina, desenha capas, corta clipes no editor de vídeo, toca músicas - e vê a janela e carrega nos seus botões. As regras de escrita do modelo vêm com ele, por isso o agente escreve os estilos e as letras sozinho. Escolha-o como assistente de escrita e ele escreve em vez do modelo local."}},{"@type":"Question","name":"O que vem na transferência?","acceptedAnswer":{"@type":"Answer","text":"Local por defeito. Uma chave de nuvem é acrescentada por si, para a função que escolher."}},{"@type":"Question","name":"Como é feito?","acceptedAnswer":{"@type":"Answer","text":"O serviço é compilado dentro do executável de secretária e supervisiona o motor em C++. As músicas terminadas são importadas pelo próprio serviço, por isso um resultado sobrevive a um recarregamento ou a uma janela fechada."}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","@id":"https://timoncool.github.io/YuE2-Studio/#app","name":"YuE2 Studio","url":"https://timoncool.github.io/YuE2-Studio/pt.html","inLanguage":"pt","description":"Crie músicas com YuE2, ACE-Step e MiniMax num único estúdio. Importe faixas e listas de reprodução, compare versões e experimente outras vozes com RVC.","applicationCategory":"MultimediaApplication","applicationSubCategory":"AI music generation","operatingSystem":["Windows 10","Windows 11","Linux","macOS"],"softwareVersion":"5.5.0","downloadUrl":"https://github.com/timoncool/YuE2-Studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/YuE2-Studio/og-pt.jpg","screenshot":"https://timoncool.github.io/YuE2-Studio/screenshots/pt-01-create.webp","codeRepository":"https://github.com/timoncool/YuE2-Studio","sameAs":["https://github.com/timoncool/YuE2-Studio"],"author":{"@id":"https://github.com/timoncool#person"},"dateModified":"2026-11-21"},{"@type":"Person","@id":"https://github.com/timoncool#person","name":"Nerual Dreming","url":"https://github.com/timoncool","sameAs":["https://github.com/timoncool","https://t.me/nerual_dreming","https://x.com/nerualdreming","https://artgeneration.me"]},{"@type":"FAQPage","inLanguage":"pt","mainEntity":[{"@type":"Question","name":"De que placa gráfica preciso?","acceptedAnswer":{"@type":"Answer","text":"Windows 10/11 x64. Descarregue os modelos locais no estúdio. As placas gráficas compatíveis e a memória necessária dependem do modelo e do motor. Consulte as medições abaixo. Um conjunto que funciona é o modelo principal YuE2-3B e o VAE; o SheetSage2 é opcional e só é preciso para versões. Os tamanhos incluem o SheetSage2. O estúdio pré-seleciona o conjunto que a sua placa consegue correr, mas a transferência é sempre decisão sua. Cada ficheiro é verificado por SHA-256 contra uma revisão fixa do Hugging Face, e uma transferência interrompida é retomada."}},{"@type":"Question","name":"É gratuito?","acceptedAnswer":{"@type":"Answer","text":"Sim. O estúdio é gratuito e de código aberto, e os modelos descarregam-se gratuitamente de dentro dele."}},{"@type":"Question","name":"Funciona offline? A minha música é enviada para algum lado?","acceptedAnswer":{"@type":"Answer","text":"A sua música é sua, e fica no seu disco. Sem conta: Não há nada em que se registar. Sem telemetria: O estúdio não comunica o que gera. A nuvem é opcional: Nada sai da máquina até acrescentar uma chave, e depois só para essa função."}},{"@type":"Question","name":"Posso usar as músicas que faço?","acceptedAnswer":{"@type":"Answer","text":"O estúdio e o yue2.cpp são MIT. Os pesos do YuE2-3B e do YuE2 VAE são CC BY-NC 4.0 com uma permissão para criadores individuais: músicos e criadores que trabalham por conta própria podem vender e monetizar as músicas que fazem; as empresas precisam de uma licença dos autores. O SheetSage2, usado nas versões, é CC BY-NC 4.0."}},{"@type":"Question","name":"Posso treiná-lo no meu próprio estilo?","acceptedAnswer":{"@type":"Answer","text":"Músicas de um artista ou de um estilo tornam-se uma LoRA na sua placa, com o treinador e a receita do HOT-Step. Todas as definições são editáveis, e os conjuntos de dados passam entre este estúdio e o MiniMax Music3 Studio."}},{"@type":"Question","name":"Um agente de IA pode usá-lo?","acceptedAnswer":{"@type":"Answer","text":"Ligue o Claude Code, o Claude Desktop ou o Cursor e o agente faz tudo o que o estúdio faz: escreve e cria músicas, enche um conjunto de dados e treina, desenha capas, corta clipes no editor de vídeo, toca músicas - e vê a janela e carrega nos seus botões. As regras de escrita do modelo vêm com ele, por isso o agente escreve os estilos e as letras sozinho. Escolha-o como assistente de escrita e ele escreve em vez do modelo local."}},{"@type":"Question","name":"O que vem na transferência?","acceptedAnswer":{"@type":"Answer","text":"Local por defeito. Uma chave de nuvem é acrescentada por si, para a função que escolher."}},{"@type":"Question","name":"Como é feito?","acceptedAnswer":{"@type":"Answer","text":"O serviço é compilado dentro do executável de secretária e supervisiona o motor em C++. As músicas terminadas são importadas pelo próprio serviço, por isso um resultado sobrevive a um recarregamento ou a uma janela fechada."}}]}]}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -132,6 +133,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
   box-shadow: 0 12px 30px rgba(0,0,0,.45);
 }
 
+.gallery-group + .gallery-group { margin-top: 28px; }
+.gallery-group > h3 { margin: 0 0 12px; }
 .gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .gallery figure { margin: 0; }
 .gallery img {
@@ -140,8 +143,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 }
 .gallery figcaption {
   margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.gallery-language { display: block; font-size: 12px; }
 .stars { display: block; }
 
 .steps { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
@@ -165,6 +168,7 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 .answer ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 
 .scroll { overflow-x: auto; margin: 10px 0; }
+.benchmark-scroll:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
@@ -236,6 +240,7 @@ footer p { margin: 0 0 8px; }
       <a href="ja.html" hreflang="ja">日本語</a>
       <a href="ko.html" hreflang="ko">한국어</a>
       <a href="pt.html" hreflang="pt" aria-current="page">Português</a>
+      <a href="hu.html" hreflang="hu">Magyar</a>
     </nav>
   </div></div>
   <div class="wrap bar">
@@ -248,14 +253,14 @@ footer p { margin: 0 0 8px; }
 
 <main class="wrap">
   <section class="hero">
-    <h1>Músicas inteiras com partitura editável, na sua própria placa gráfica</h1>
-    <p class="lead">Um estúdio de secretária para o YuE2, o modelo aberto de canções que escreve uma partitura antes de cantar.</p>
+    <h1>YuE2, ACE-Step e MiniMax num único estúdio de música</h1>
+    <p class="lead">Escolha o modelo e o motor ao criar uma música.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Descarregar para Windows<small data-release>v4.1.0 · 331 MB</small></a>
+      <a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Descarregar para Windows<small data-release>v5.5.0</small></a>
       <a class="btn" href="https://github.com/timoncool/YuE2-Studio">Dar uma estrela no GitHub<img class="stars" src="https://img.shields.io/github/stars/timoncool/YuE2-Studio?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="Estrelas no GitHub" height="20" /></a>
     </div>
-    <p class="note">Windows 10/11 x64 e uma placa gráfica com 6 GB de VRAM: NVIDIA (GTX 900 ou mais recente) em CUDA; AMD e Intel em Vulkan são experimentais. Os modelos são descarregados de dentro do estúdio quando o decidir.</p>
-    <figure class="hero-shot"><img src="screenshots/pt-01-create.webp" alt="A escrever uma música: estilo, letra, um dos 110 exemplos carregado." width="1600" height="1000" fetchpriority="high" /></figure>
+    <p class="note">Windows 10/11 x64. Descarregue os modelos locais no estúdio. As placas gráficas compatíveis e a memória necessária dependem do modelo e do motor. Consulte as medições abaixo.</p>
+    <figure class="hero-shot"><img src="screenshots/pt-01-create.webp" alt="A escrever uma música: estilo, letra, um dos 110 exemplos carregado." width="1440" height="960" fetchpriority="high" /></figure>
   </section>
 
   <section id="listen">
@@ -298,7 +303,7 @@ footer p { margin: 0 0 8px; }
       </article>
       <article class="tile">
         <h3>A sua própria LoRA</h3>
-        <figure class="shot"><img src="screenshots/pt-08-training.webp" alt="A sua própria LoRA treinada na placa: a perda e o desvio enquanto aprende, um checkpoint a cada 50 passos, um clique para a biblioteca." loading="lazy" width="1440" height="960" /></figure>
+        <figure class="shot"><img src="screenshots/pt-08-training.webp" alt="Resultado de um treino de LoRA concluído, com o gráfico da perda e o passo 50 disponível para guardar como LoRA." loading="lazy" width="1028" height="749" /></figure>
         <p>Músicas de um artista ou de um estilo tornam-se uma LoRA na sua placa, com o treinador e a receita do HOT-Step.</p>
       </article>
       <article class="tile">
@@ -308,7 +313,7 @@ footer p { margin: 0 0 8px; }
       </article>
       <article class="tile">
         <h3>Conduzido pelo seu agente (MCP)</h3>
-        <figure class="shot"><img src="screenshots/pt-11-agent.webp" alt="Ligar um agente por MCP: o endereço e as linhas a colar no Claude Code ou em qualquer outro cliente." loading="lazy" width="1440" height="960" /></figure>
+        <figure class="shot"><img src="screenshots/pt-11-agent.webp" alt="Painel Agente com a janela ligada e a configuração MCP para o Claude Code e outros clientes." loading="lazy" width="1028" height="749" /></figure>
         <p>Ligue o Claude Code, o Claude Desktop ou o Cursor e o agente faz tudo o que o estúdio faz: escreve e cria músicas, enche um conjunto de dados e treina, desenha capas, corta clipes no editor de vídeo, toca músicas - e vê a janela e carrega nos seus botões.</p>
       </article>
     </div>
@@ -440,17 +445,34 @@ footer p { margin: 0 0 8px; }
   <section id="screenshots">
     <h2>Capturas de ecrã</h2>
     <p class="sub">O próprio estúdio, na sua língua.</p>
-    <div class="gallery">
-      <figure><img src="screenshots/pt-03-track.webp" alt="Uma faixa terminada com a sua letra e a partitura a partir da qual foi cantada, pronta a reutilizar." loading="lazy" width="1600" height="1000" /><figcaption>Uma faixa terminada com a sua letra e a partitura a partir da qual foi cantada, pronta a reutilizar.</figcaption></figure>
-      <figure><img src="screenshots/pt-05-models.webp" alt="Conjuntos de modelos: uma quantização por papel, o que está no disco, troca com um clique." loading="lazy" width="1600" height="1000" /><figcaption>Conjuntos de modelos: uma quantização por papel, o que está no disco, troca com um clique.</figcaption></figure>
-      <figure><img src="screenshots/pt-06-lora.webp" alt="O catálogo de LoRA: estilos, artistas e som, cada um com o crédito do seu autor, descarregados de uma só vez." loading="lazy" width="1600" height="1000" /><figcaption>O catálogo de LoRA: estilos, artistas e som, cada um com o crédito do seu autor, descarregados de uma só vez.</figcaption></figure>
-      <figure><img src="screenshots/pt-07-dataset.webp" alt="Um conjunto de dados de 61 músicas, cada uma com a sua letra e estilo, encontrados e escritos pelo estúdio." loading="lazy" width="1600" height="1000" /><figcaption>Um conjunto de dados de 61 músicas, cada uma com a sua letra e estilo, encontrados e escritos pelo estúdio.</figcaption></figure>
-      <figure><img src="screenshots/pt-10-processing.webp" alt="Processamento de áudio: redução de ruído, o Spectral Lifter, um naturalizador de voz, plugins VST3 e masterização por referência." loading="lazy" width="1600" height="1000" /><figcaption>Processamento de áudio: redução de ruído, o Spectral Lifter, um naturalizador de voz, plugins VST3 e masterização por referência.</figcaption></figure>
-      <figure><img src="screenshots/pt-12-derived.webp" alt="As faixas feitas pelas ferramentas ficam na biblioteca, cada uma ligada àquela de que foi feita." loading="lazy" width="1600" height="1000" /><figcaption>As faixas feitas pelas ferramentas ficam na biblioteca, cada uma ligada àquela de que foi feita.</figcaption></figure>
-      <figure><img src="screenshots/pt-13-listen.webp" alt="O equalizador com a sua curva e o MilkDrop por cima do estúdio, enquanto a música toca." loading="lazy" width="1600" height="1000" /><figcaption>O equalizador com a sua curva e o MilkDrop por cima do estúdio, enquanto a música toca.</figcaption></figure>
-      <figure><img src="screenshots/pt-14-winamp.webp" alt="A janela inteira como Winamp 2: equalizador, lista de reprodução e MilkDrop, com skin." loading="lazy" width="1600" height="1000" /><figcaption>A janela inteira como Winamp 2: equalizador, lista de reprodução e MilkDrop, com skin.</figcaption></figure>
-      <figure><img src="screenshots/pt-16-midi-editor.webp" alt="O editor MIDI: faixas e notas com acordes editáveis e marcadores de secção." loading="lazy" width="1600" height="1000" /><figcaption>O editor MIDI: faixas e notas com acordes editáveis e marcadores de secção.</figcaption></figure>
-      <figure><img src="screenshots/pt-17-chord-bed.webp" alt="A base de acordes: acordes sobre pausas no seu tempo, tom e compasso, uma secção por etiqueta da letra, e as progressões que escolheu." loading="lazy" width="1600" height="1000" /><figcaption>A base de acordes: acordes sobre pausas no seu tempo, tom e compasso, uma secção por etiqueta da letra, e as progressões que escolheu.</figcaption></figure>
+    <div class="gallery-group" role="group" aria-labelledby="screenshots-new">
+      <h3 id="screenshots-new">Novidades da versão 5.0</h3>
+      <div class="gallery">
+      <figure><img src="screenshots/en-18-music-engines.webp" alt="Criar com YuE2, MiniMax Music3, ACE-Step, HOT-Step e audio.cpp. (Interface em inglês)" loading="lazy" width="1028" height="749" /><figcaption>Criar com YuE2, MiniMax Music3, ACE-Step, HOT-Step e audio.cpp.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-19-engines-updates.webp" alt="Motores instalados, versões dos componentes e atualizações disponíveis. (Interface em inglês)" loading="lazy" width="1028" height="749" /><figcaption>Motores instalados, versões dos componentes e atualizações disponíveis.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-20-songbook.webp" alt="Cancioneiro com letras, acordes e diagramas de dedilhação. (Interface em inglês)" loading="lazy" width="1028" height="749" /><figcaption>Cancioneiro com letras, acordes e diagramas de dedilhação.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-21-take-comparison.webp" alt="Comparar versões em A/B e marcar a preferida. (Interface em inglês)" loading="lazy" width="1028" height="749" /><figcaption>Comparar versões em A/B e marcar a preferida.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-22-rvc-voices.webp" alt="Explorar o catálogo e instalar vozes RVC. (Interface em inglês)" loading="lazy" width="1440" height="900" /><figcaption>Explorar o catálogo e instalar vozes RVC.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-23-dj-mode.webp" alt="Modo DJ com decks, crossfader e gravação. (Interface em inglês)" loading="lazy" width="1028" height="749" /><figcaption>Modo DJ com decks, crossfader e gravação.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-24-library-import.webp" alt="Escolher o que importar de uma biblioteca antiga do Studio. (Interface em inglês)" loading="lazy" width="1440" height="900" /><figcaption>Escolher o que importar de uma biblioteca antiga do Studio.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-25-rvc-training.webp" alt="Treinar uma voz RVC própria para conversão vocal. (Interface em inglês)" loading="lazy" width="1440" height="900" /><figcaption>Treinar uma voz RVC própria para conversão vocal.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      <figure><img src="screenshots/en-26-lora-training.webp" alt="Treinar uma LoRA e ouvir os resultados dos checkpoints. (Interface em inglês)" loading="lazy" width="1440" height="900" /><figcaption>Treinar uma LoRA e ouvir os resultados dos checkpoints.<small class="gallery-language">Interface em inglês</small></figcaption></figure>
+      </div>
+    </div>
+    <div class="gallery-group" role="group" aria-labelledby="screenshots-earlier">
+      <h3 id="screenshots-earlier">Ferramentas já disponíveis</h3>
+      <div class="gallery">
+      <figure><img src="screenshots/pt-03-track.webp" alt="Uma faixa terminada com a sua letra e a partitura a partir da qual foi cantada, pronta a reutilizar." loading="lazy" width="1440" height="960" /><figcaption>Uma faixa terminada com a sua letra e a partitura a partir da qual foi cantada, pronta a reutilizar.</figcaption></figure>
+      <figure><img src="screenshots/pt-05-models.webp" alt="Conjuntos de modelos: uma quantização por papel, o que está no disco, troca com um clique." loading="lazy" width="1440" height="960" /><figcaption>Conjuntos de modelos: uma quantização por papel, o que está no disco, troca com um clique.</figcaption></figure>
+      <figure><img src="screenshots/pt-06-lora.webp" alt="O catálogo de LoRA: estilos, artistas e som, cada um com o crédito do seu autor, descarregados de uma só vez." loading="lazy" width="1440" height="960" /><figcaption>O catálogo de LoRA: estilos, artistas e som, cada um com o crédito do seu autor, descarregados de uma só vez.</figcaption></figure>
+      <figure><img src="screenshots/pt-07-dataset.webp" alt="Um conjunto de dados de 61 músicas, cada uma com a sua letra e estilo, encontrados e escritos pelo estúdio." loading="lazy" width="1440" height="960" /><figcaption>Um conjunto de dados de 61 músicas, cada uma com a sua letra e estilo, encontrados e escritos pelo estúdio.</figcaption></figure>
+      <figure><img src="screenshots/pt-10-processing.webp" alt="Processamento de áudio: redução de ruído, o Spectral Lifter, um naturalizador de voz, plugins VST3 e masterização por referência." loading="lazy" width="1440" height="960" /><figcaption>Processamento de áudio: redução de ruído, o Spectral Lifter, um naturalizador de voz, plugins VST3 e masterização por referência.</figcaption></figure>
+      <figure><img src="screenshots/pt-12-derived.webp" alt="As faixas feitas pelas ferramentas ficam na biblioteca, cada uma ligada àquela de que foi feita." loading="lazy" width="1440" height="960" /><figcaption>As faixas feitas pelas ferramentas ficam na biblioteca, cada uma ligada àquela de que foi feita.</figcaption></figure>
+      <figure><img src="screenshots/pt-13-listen.webp" alt="O equalizador com a sua curva e o MilkDrop por cima do estúdio, enquanto a música toca." loading="lazy" width="1440" height="960" /><figcaption>O equalizador com a sua curva e o MilkDrop por cima do estúdio, enquanto a música toca.</figcaption></figure>
+      <figure><img src="screenshots/pt-14-winamp.webp" alt="A janela inteira como Winamp 2: equalizador, lista de reprodução e MilkDrop, com skin." loading="lazy" width="1088" height="696" /><figcaption>A janela inteira como Winamp 2: equalizador, lista de reprodução e MilkDrop, com skin.</figcaption></figure>
+      <figure><img src="screenshots/pt-16-midi-editor.webp" alt="O editor MIDI: faixas e notas com acordes editáveis e marcadores de secção." loading="lazy" width="1440" height="960" /><figcaption>O editor MIDI: faixas e notas com acordes editáveis e marcadores de secção.</figcaption></figure>
+      <figure><img src="screenshots/pt-17-chord-bed.webp" alt="A base de acordes: acordes sobre pausas no seu tempo, tom e compasso, uma secção por etiqueta da letra, e as progressões que escolheu." loading="lazy" width="1440" height="960" /><figcaption>A base de acordes: acordes sobre pausas no seu tempo, tom e compasso, uma secção por etiqueta da letra, e as progressões que escolheu.</figcaption></figure>
+      </div>
     </div>
   </section>
 
@@ -483,12 +505,12 @@ footer p { margin: 0 0 8px; }
       <li><b><span class="num">3</span>Escrever</b><span>Um estilo e uma letra, ou carregar um exemplo; um instrumental é um só interruptor.</span></li>
       <li><b><span class="num">4</span>Criar</b><span>O motor arranca sozinho e a música chega à biblioteca com a sua partitura.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Descarregar para Windows<small data-release>v4.1.0 · 331 MB</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Descarregar para Windows<small data-release>v5.5.0</small></a></div>
   </section>
 
   <section id="faq">
     <h2>Perguntas</h2>
-    <details><summary>De que placa gráfica preciso?</summary><div class="answer"><p>Windows 10/11 x64 e uma placa gráfica com 6 GB de VRAM: NVIDIA (GTX 900 ou mais recente) em CUDA; AMD e Intel em Vulkan são experimentais. Os modelos são descarregados de dentro do estúdio quando o decidir.</p><p>Um conjunto que funciona é o modelo principal YuE2-3B e o VAE; o SheetSage2 é opcional e só é preciso para versões.</p><div class="scroll"><table>
+    <details><summary>De que placa gráfica preciso?</summary><div class="answer"><p>Windows 10/11 x64. Descarregue os modelos locais no estúdio. As placas gráficas compatíveis e a memória necessária dependem do modelo e do motor. Consulte as medições abaixo.</p><p>Um conjunto que funciona é o modelo principal YuE2-3B e o VAE; o SheetSage2 é opcional e só é preciso para versões.</p><div class="scroll"><table>
           <thead><tr><th>A sua placa</th><th>Conjunto</th><th>Transferência</th></tr></thead>
           <tbody>
             <tr><td>12 GB+</td><td>Nativo completo — BF16, pesos originais</td><td>9.7 GB</td></tr>
@@ -539,7 +561,7 @@ Rust axum ┘        │
 
   <footer>
     <p>O estúdio e o yue2.cpp são MIT. Os pesos do YuE2-3B e do YuE2 VAE são CC BY-NC 4.0 com uma permissão para criadores individuais: músicos e criadores que trabalham por conta própria podem vender e monetizar as músicas que fazem; as empresas precisam de uma licença dos autores. O SheetSage2, usado nas versões, é CC BY-NC 4.0.</p>
-    <p><a href="https://github.com/timoncool/YuE2-Studio/blob/main/CHANGELOG.md">O que mudou</a> · <a href="https://github.com/timoncool/YuE2-Studio/issues">Comunicar um problema</a> · Atualizado <time datetime="2026-11-16">2026-11-16</time></p>
+    <p><a href="https://github.com/timoncool/YuE2-Studio/blob/main/CHANGELOG.md">O que mudou</a> · <a href="https://github.com/timoncool/YuE2-Studio/issues">Comunicar um problema</a> · Atualizado <time datetime="2026-11-21">2026-11-21</time></p>
   </footer>
 </main>
 
@@ -578,7 +600,8 @@ fetch('https://api.github.com/repos/timoncool/YuE2-Studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const size = new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 }).format(installer.size / 1000000);
+    const label = release.tag_name + ' · ' + size;
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));

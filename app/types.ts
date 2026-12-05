@@ -11,6 +11,7 @@ export interface Song {
   /** Set while the cover is the look's placeholder, not one of the track's own. */
   coverPlaceholder?: string;
   duration: string;
+  durationSeconds?: number;
   createdAt: Date;
   isGenerating?: boolean;
   /** Why a generation ended without a song; the card stays until it is removed. */
@@ -37,10 +38,17 @@ export interface Song {
   audioUrl?: string;
   /** The thumbs-up, kept with the song in the library. */
   liked?: boolean;
+  rating?: number;
+  /** Recorded in the studio from the microphone: a voice, a hummed melody, a sample. */
+  recorded?: boolean;
+  /** A microphone take or an audio file the person added. */
+  fromPerson?: boolean;
   /** The person's own note on the song, kept in the library. */
   note?: string;
   /** When it was liked: the liked list is read from the latest. */
   likedAt?: Date;
+  likedAtRaw?: string;
+  reactionRevision?: string;
   isPublic?: boolean;
   likeCount?: number;
   viewCount?: number;
@@ -58,6 +66,8 @@ export interface Song {
   timeSignature?: string;
   /** The track carries its semantic stream, so POST /v1/music/replay can re-render it. */
   nativeReplayAvailable?: boolean;
+  /** Model filenames carried by the saved replay of a native take. */
+  replayModelFiles?: string[];
   /** The engine stopped the song before its end: at its length limit, or where the model's memory ran out. */
   cutShort?: 'length' | 'memory';
   /** Its request asked for this many tracks and fewer fit the card's memory. */
@@ -76,12 +86,15 @@ export interface SongVersion {
 }
 
 export interface Playlist {
+  /** Albums share the native ordered-collection backend with playlists. */
+  kind?: 'playlist' | 'album';
   id: string;
   name: string;
   description?: string;
   coverUrl?: string;
   cover_url?: string;
   songIds?: string[];
+  preferredSongId?: string;
   isPublic?: boolean;
   is_public?: boolean;
   user_id?: string;
@@ -128,11 +141,32 @@ export interface YueHarmony {
 export type YueCot = 'full' | 'melody' | 'off';
 export type YueOutputFormat = 'flac' | 'mp3' | 'wav32';
 
+export type NativeMusicEngine = 'minimaxmusic-cpp' | 'acestep-cpp' | 'hotstep';
+export type ProfileMusicEngine = NativeMusicEngine | 'audio.cpp';
+export type MusicEngine = 'local' | 'openrouter' | ProfileMusicEngine;
+
 /**
  * A YuE2 request as `/v1/music/jobs` accepts it. Field names are the engine's
  * own (`Yue2Request` in yue2.cpp); anything left out is the engine default.
  */
 export interface YueRequest {
+  instrumental_only?: boolean;
+  rvc_after?: import('./services/rvcQuick').RvcSelection;
+  openrouter?: import('./services/nativeOpenRouter').OpenRouterMusicOptions;
+  minimax?: { lm_cfg?: number; lm_top_k?: number; dit_cfg?: number;
+    adapters?: { name: string; lm_scale: number; dit_scale: number }[] };
+  /** Capture the editor's selection with the job so later switches cannot reroute it. */
+  hotstep_heartmula?: { adapter?: string; adapter_scale?: number };
+  hotstep_sa3?: { sampler?: 'pingpong' | 'euler'; adapter?: string; adapter_scale?: number };
+  music_source?: { kind: 'local' } | { kind: 'openrouter' | 'audio_cpp'; model: string } | { kind: 'native'; engine: NativeMusicEngine; model: string } | { kind: 'signed'; engine: string; model: string };
+  midasheng?: import('./components/MiDashengFields').MiDashengPrompt;
+  heartmula?: import('./components/HeartMuLaControls').HeartMuLaOptions;
+  magenta?: import('./components/MagentaFields').MagentaOptions;
+  stable_audio?: import('./components/StableAudioControls').StableAudioOptions;
+  vevo2?: import('./components/Vevo2SingingFields').Vevo2References;
+  controlfoley_video?: string;
+  soulx?: import('./components/SoulXSingerFields').SoulXInputs;
+  ace?: import('./components/AceTaskControls').AceCreateOptions;
   /** Style tags or a short style prompt, verbatim under `[Tags]`. */
   style: string;
   /** Lyrics with section tags, verbatim under `[Lyrics]`. */
@@ -174,6 +208,7 @@ export interface YueRequest {
   title?: string;
   /** The library song whose melody this cover sings; the new song names it. */
   cover_of?: string;
+  backing_song_id?: string;
   cover_prompt?: string;
   /** LoRA adapters for this song, each with a strength per engine slot. */
   adapters?: { id: string; scales: Record<string, number> }[];
@@ -185,6 +220,7 @@ export interface YueRequest {
 export interface NativeLibrarySong {
   id: string;
   title: string;
+  source?: string;
   audio_path?: string | null;
   caption: string;
   lyrics: string;
@@ -196,6 +232,7 @@ export interface NativeLibrarySong {
   audio_codes?: unknown | null;
   /** The library's list leaves the replay request and the semantic stream out and says only whether both are kept. */
   replay_available?: boolean;
+  replay_model_files?: string[];
   /** The engine stopped the song before its end: at its length limit, or where the model's memory ran out. */
   cut_short?: 'length' | 'memory';
   created_at: string;
@@ -211,6 +248,7 @@ export interface YueJobSong {
 
 export interface YueJob {
   id: string;
+  engine_id?: string;
   /** The mark this window gave the request; an agent's job has none. */
   client_ref?: string;
   /** When the service took the request, in Unix milliseconds. */
@@ -275,4 +313,4 @@ export interface UserProfile {
 }
 
 // Simplified views for ACE-Step UI
-export type View = 'create' | 'library' | 'tools' | 'adapters' | 'playlist' | 'search' | 'news';
+export type View = 'create' | 'library' | 'tools' | 'adapters' | 'voices' | 'playlist' | 'search' | 'news';

@@ -1,9 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FIELD_CONTROL } from './kit/FieldLabel';
+import { Hint } from './kit/Hint';
+import { formatSize } from '../services/fileSize';
 import { SELF_READ, useSetupStatus } from '../services/studioQueries';
-import { AlertTriangle, Check, Cpu, FolderOpen, Loader2, RotateCw , Terminal } from 'lucide-react';
+import { Check, FolderOpen, Loader2, RotateCw, Terminal } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { poll } from '../services/poll';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { engineCardText } from '../i18n/engineCards';
+import { Select } from './kit/Select';
+import { FailureNote, failureOf, type Failure } from './kit/ErrorNote';
+import { Notice } from './kit/Notice';
+import { ReasonDetails } from './kit/ReasonDetails';
+import { ruFixSettings } from '../i18n/ruFixSettings';
+import { SecondaryButton } from './kit/Buttons';
+import { Disclosure } from './kit/Disclosure';
+import { WhereItRuns } from './WhereItRuns';
 
 /**
  * Launch options for the local engine.
@@ -13,9 +25,9 @@ import { DiagnosticsPanel } from './DiagnosticsPanel';
  * request may compose, which is why the create panel clamps to it.
  */
 
-type ComputeBackend = 'auto' | 'cuda' | 'vulkan' | 'cpu';
+type ComputeBackend = 'auto' | 'cuda' | 'hip' | 'vulkan' | 'cpu';
 type FlashAttention = 'auto' | 'on' | 'off';
-type KvQ8Off = 'processor' | 'vulkan' | 'flash_attention_off' | null;
+type KvQ8Off = 'processor' | 'vulkan' | 'hip' | 'flash_attention_off' | null;
 type KvCache = 'auto' | 'f16' | 'q8';
 
 /** The KV cache the running engine took, and why (`KvChoice` of the service). */
@@ -54,14 +66,16 @@ interface InEffect {
 
 type KeepLoaded = 'auto' | 'yes' | 'no';
 
+type KeepState = Pick<InEffect, 'keep_loaded' | 'keep_loaded_reason' | 'keep_loaded_need_gb' | 'keep_loaded_free_gb'>;
+
 /** The line under the choice: whether the running engine keeps its models, and why. */
-export function keepLoadedNow(inEffect: Pick<InEffect, 'keep_loaded' | 'keep_loaded_reason' | 'keep_loaded_need_gb' | 'keep_loaded_free_gb'>, t: (key: string) => string): string {
+export function keepLoadedNow(inEffect: KeepState, t: (key: string) => string): string {
   const reason = inEffect.keep_loaded_reason ?? 'set';
   const why = reason === 'fits' || reason === 'does_not_fit'
     ? t(reason === 'fits' ? 'keepLoadedReasonFits' : 'keepLoadedReasonNoRoom')
       .replace('{need}', (inEffect.keep_loaded_need_gb ?? 0).toFixed(1))
       .replace('{free}', (inEffect.keep_loaded_free_gb ?? 0).toFixed(1))
-    : t(reason === 'not_on_card' ? 'keepLoadedReasonNotOnCard' : reason === 'set' ? 'keepLoadedReasonSet' : reason === 'unmeasured' ? 'keepLoadedReasonUnmeasured' : 'keepLoadedReasonUnknown');
+    : t(reason === 'not_on_card' ? 'keepLoadedReasonNotOnCard' : reason === 'set' ? 'keepLoadedReasonSet' : reason === 'unmeasured' ? 'keepLoadedReasonUnmeasured' : reason === 'in_use' ? 'keepLoadedReasonInUse' : 'keepLoadedReasonUnknown');
   return t(inEffect.keep_loaded ? 'keepLoadedNowKept' : 'keepLoadedNowNotKept').replace('{reason}', why);
 }
 
@@ -77,8 +91,8 @@ interface EngineOptions {
   flash_attention: FlashAttention;
   kv_cache: KvCache;
   clamp_fp16: boolean;
-  /** The NVIDIA card by nvidia-smi index; null: the first. Taken at the studio's start. */
-  gpu?: number | null;
+  /** Stable GPU identity; null selects Auto. */
+  gpu?: string | null;
   /** Any other launch flag, as one line. It reaches the engine after the flags above. */
   extra_args: string;
   /** A hand-built engine (yue2.cpp) to run instead of the bundled one; null: the bundled engine. */
@@ -101,43 +115,84 @@ const DEFAULTS: EngineOptions = {
   engine_bin: null,
 };
 
+interface GpuInventory {
+  cards: { index: number; uuid: string; name: string; memory_gb: number }[] | null;
+  chosen_uuid?: string | null;
+  chosen_missing?: string | null;
+}
+
+const gpuText = {
+  en: { next: 'The new card applies from the next start', reselect: 'Choose your graphics card again', running: 'Running on', save: 'Save' },
+  ru: { next: 'Новая карта — со следующего запуска', reselect: 'Выберите карту заново', running: 'Работает на карте', save: 'Сохранить' },
+  zh: { next: '新显卡将在下次启动时启用', reselect: '请重新选择显卡', running: '运行设备', save: '保存' },
+  ja: { next: '新しい GPU は次回の起動から適用されます', reselect: 'GPU を選び直してください', running: '使用中の GPU', save: '保存' },
+  ko: { next: '새 그래픽 카드는 다음 시작부터 적용됩니다', reselect: '그래픽 카드를 다시 선택하세요', running: '사용 중인 GPU', save: '저장' },
+  pt: { next: 'A nova placa será usada na próxima inicialização', reselect: 'Escolha a placa de vídeo novamente', running: 'Em execução na placa', save: 'Salvar' },
+  hu: { next: 'Az új kártya a következő indításkor lép életbe', reselect: 'Válassz újra videokártyát', running: 'Futtatás ezen a kártyán', save: 'Mentés' },
+};
+
 type NumberKey = 'max_batch' | 'max_seq' | 'vae_core' | 'vae_halo' | 'chunk_overlap_seconds';
 
-const CONTROL =
-  'w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-hidden focus:border-pink-500 dark:border-white/10 dark:bg-black/20 dark:text-white';
+const CONTROL = FIELD_CONTROL;
 
 const Toggle: React.FC<{ label: string; hint: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean; note?: string | null }> = ({ label, hint, checked, onChange, disabled, note }) => (
-  <label className={`flex items-start gap-3 rounded-xl border border-zinc-200 p-3 dark:border-white/10 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+  <label className={`flex items-start gap-3 py-2 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className="mt-0.5 h-4 w-4 accent-pink-500" />
     <span className="min-w-0">
       <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{label}</span>
       <span className="mt-0.5 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{hint}</span>
-      {note && <span className="mt-0.5 block text-xs leading-5 text-amber-600 dark:text-amber-300">{note}</span>}
+      {note && <span className="mt-0.5 block"><Notice variant="plain" role={null} text={note} /></span>}
     </span>
   </label>
 );
 
 export const EngineSettings: React.FC = () => {
-  const { t } = useI18n();
+  const [trainingVram, setTrainingVram] = useState<number | null>(null);
+  const [trainingFailure, setTrainingFailure] = useState<Failure>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch('/v1/training/pack/runtime', { headers: SELF_READ, signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const training: { min_vram_gb: number } = await response.json();
+        if (!Number.isFinite(training.min_vram_gb)) throw new Error('Invalid training runtime status');
+        if (!controller.signal.aborted) setTrainingVram(training.min_vram_gb);
+      } catch (error) {
+        if (!controller.signal.aborted) setTrainingFailure(failureOf('engineStatus', error));
+      }
+    })();
+    return () => controller.abort();
+  }, []);
+  const { t, language } = useI18n();
+  const cardText = engineCardText[language];
   const tt = t as unknown as (key: string) => string;
   const { data: setup } = useSetupStatus<{ hardware?: { onProcessor?: boolean; shortOfSmallestSet?: number | null; totalVramGb?: number }; engine_on_processor?: boolean }>();
   const [options, setOptions] = useState<EngineOptions>(DEFAULTS);
   const [saved, setSaved] = useState<EngineOptions>(DEFAULTS);
+  const [engineOptionsSettled, setEngineOptionsSettled] = useState(false);
+  const [engineFileOpen, setEngineFileOpen] = useState(false);
+  const engineFileInitialized = useRef(false);
+  const [hostPlatform, setHostPlatform] = useState<string>();
+  const [gpuReselect, setGpuReselect] = useState(false);
+  const [runningGpu, setRunningGpu] = useState<string | null>(null);
+  const macHost = hostPlatform === 'macos';
   // Which engine executable a start takes and which one is running, so the
   // page answers "did my change apply?" without opening the engine log.
   const [runtime, setRuntime] = useState<{ executable: string | null; executable_source: string; running_executable: string | null; engine_starting: boolean } | null>(null);
   // The KV cache and flash attention of the running engine, and the cache the saved settings start the next one with.
+  const [audioCppKeep, setAudioCppKeep] = useState<KeepState | null>(null);
   const [inEffect, setInEffect] = useState<InEffect | null>(null);
   // why a KV cache in Q8 cannot apply here, as the service reads the machine (an Auto it resolves to the processor)
   const [serverKvQ8Off, setServerKvQ8Off] = useState<KvQ8Off>(null);
   const [kvCacheNow, setKvCacheNow] = useState<KvCacheNow | null>(null);
-  const kvQ8Off: KvQ8Off = options.backend === 'cpu' ? 'processor' : options.backend === 'vulkan' ? 'vulkan' : options.flash_attention === 'off' ? 'flash_attention_off'
+  const kvQ8Off: KvQ8Off = options.backend === 'cpu' ? 'processor' : options.backend === 'vulkan' ? 'vulkan' : options.backend === 'hip' ? 'hip' : options.flash_attention === 'off' ? 'flash_attention_off'
     : options.backend === saved.backend && options.flash_attention === saved.flash_attention ? serverKvQ8Off : null;
   const [savedMaxSeq, setSavedMaxSeq] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   // The native file picker belongs to the studio process: this window is a
   // browser and cannot open one. Nothing is changed until the user saves,
@@ -153,7 +208,7 @@ export const EngineSettings: React.FC = () => {
         setOptions(current => ({ ...current, engine_bin: body.path }));
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Opening the file picker failed.');
+      setError(failureOf('enginePicker', reason));
     } finally {
       setPicking(false);
     }
@@ -163,8 +218,12 @@ export const EngineSettings: React.FC = () => {
     try {
       const response = await fetch('/engine/options');
       if (!response.ok) throw new Error(`Engine options are unavailable (${response.status})`);
-      const body: { options: EngineOptions; in_effect?: InEffect | null; saved_max_seq?: number; kv_q8_off_reason?: KvQ8Off; kv_cache_now?: KvCacheNow | null; executable?: string | null; executable_source?: string; running_executable?: string | null; engine_starting?: boolean } = await response.json();
+      const body: { options: EngineOptions; platform?: string; gpu_reselect?: boolean; running_gpu_name?: string | null; in_effect?: InEffect | null; audio_cpp_keep_loaded?: KeepState | null; saved_max_seq?: number; kv_q8_off_reason?: KvQ8Off; kv_cache_now?: KvCacheNow | null; executable?: string | null; executable_source?: string; running_executable?: string | null; engine_starting?: boolean } = await response.json();
+      setHostPlatform(body.platform);
+      setGpuReselect(body.gpu_reselect === true);
+      setRunningGpu(body.running_gpu_name ?? null);
       setInEffect(body.in_effect ?? null);
+      setAudioCppKeep(body.audio_cpp_keep_loaded ?? null);
       setServerKvQ8Off(body.kv_q8_off_reason ?? null);
       setKvCacheNow(body.kv_cache_now ?? null);
       setSavedMaxSeq(typeof body.saved_max_seq === 'number' ? body.saved_max_seq : null);
@@ -172,6 +231,10 @@ export const EngineSettings: React.FC = () => {
       // the default keeps the comparison below honest.
       setOptions({ ...DEFAULTS, ...body.options });
       setSaved({ ...DEFAULTS, ...body.options });
+      if (!engineFileInitialized.current) {
+        setEngineFileOpen(Boolean(body.options.engine_bin));
+        engineFileInitialized.current = true;
+      }
       setRuntime({
         executable: body.executable ?? null,
         executable_source: body.executable_source ?? 'bundled',
@@ -179,13 +242,38 @@ export const EngineSettings: React.FC = () => {
         engine_starting: body.engine_starting === true,
       });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not read the engine options.');
+      setError(failureOf('engineOptions', reason));
+    } finally {
+      setEngineOptionsSettled(true);
     }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
 
+  const [hip, setHip] = useState<{ platform_supported: boolean; gfx?: string; driver?: string; supported: boolean; installed: boolean;
+    installing: boolean; missing_bytes: number; reason?: string;
+    download?: { downloaded_bytes: number; total_bytes: number; done: boolean; error?: string } } | null>(null);
+  useEffect(() => poll(async () => {
+    const response = await fetch('/engine/hip').catch(() => null);
+    if (response?.ok) await response.json().then(setHip).catch(() => undefined);
+  }, hip?.installing ? 700 : 3500), [hip?.installing]);
+
+  const controlHip = async (method: 'POST' | 'DELETE') => {
+    setError(null);
+    try {
+      const response = await fetch('/engine/hip', { method });
+      if (!response.ok) throw new Error((await response.json()).error);
+      const status = await fetch('/engine/hip');
+      if (status.ok) setHip(await status.json());
+    } catch (reason) {
+      setError(failureOf('hipControl', reason));
+    }
+  };
   const dirty = JSON.stringify(options) !== JSON.stringify(saved);
+  const gpuChanged = options.backend !== saved.backend || options.gpu !== saved.gpu;
+  const gpuOnly = gpuChanged && JSON.stringify({ ...options, backend: saved.backend, gpu: saved.gpu }) === JSON.stringify(saved);
+  const backends: ComputeBackend[] = macHost ? ['auto', 'cpu'] :
+    (['auto', 'cuda', 'hip', 'vulkan', 'cpu'] as const).filter(value => value !== 'hip' || hip?.platform_supported || options.backend === 'hip');
 
   // The cache stepped down after the card ran out of memory goes back to the model's full context.
   const resetFitted = async () => {
@@ -199,13 +287,13 @@ export const EngineSettings: React.FC = () => {
       setNotice(body?.engine_restarted ? t('engineOptionsSavedRestarted') : t('engineOptionsSavedLater'));
       void load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Resetting the fitted KV cache failed.');
+      setError(failureOf('engineFitted', reason));
     } finally {
       setBusy(false);
     }
   };
 
-  const save = async () => {
+  const save = async (restartAfterSaving = false) => {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -217,14 +305,18 @@ export const EngineSettings: React.FC = () => {
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || `Saving the engine options failed (${response.status})`);
-      setSaved(body.options);
-      setNotice(body.engine_restarted
+      setSaved({ ...DEFAULTS, ...body.options });
+      setNotice(gpuChanged ? gpuText[language].next : body.engine_restarted
         ? t('engineOptionsSavedRestarted')
         : t('engineOptionsSavedLater'));
+      if (restartAfterSaving && gpuOnly) {
+        await restart();
+        return;
+      }
       // The restart, or the lack of one, changed which engine is running.
       void load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Saving the engine options failed.');
+      setError(failureOf('engineSave', reason));
     } finally {
       setBusy(false);
     }
@@ -254,23 +346,45 @@ export const EngineSettings: React.FC = () => {
       setNotice(t('engineRestarted'));
       void load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Restarting the engine failed.');
+      setError(failureOf('engineRestart', reason));
     } finally {
       setBusy(false);
     }
   };
 
-  // With two cards or more, which one the studio computes on
-  const [cards, setCards] = useState<{ cards: { index: number; name: string; memory_gb: number }[] | null; running: number | null } | null>(null);
+  const [inventory, setInventory] = useState<{ backend: ComputeBackend; gpuBackend: ComputeBackend; savedBackend: ComputeBackend; savedGpu: EngineOptions['gpu']; data: GpuInventory } | null>(null);
+  const backend = options.backend;
+  const gpu = options.gpu == null ? null : String(options.gpu);
+  const gpuBackend = backend === 'cpu'
+    ? (gpu?.startsWith('vulkan:') ? 'vulkan' : gpu ? 'cuda' : 'cpu')
+    : backend === 'auto' ? 'cuda' : backend === 'hip' ? null : backend;
   useEffect(() => {
-    void fetch('/v1/system/gpus', { headers: SELF_READ }).then(response => (response.ok ? response.json() : null)).then(setCards).catch(() => undefined);
-  }, []);
-  const runningCard = cards?.running ?? null;
-  const chosenCard = options.gpu ?? null;
+    setInventory(null);
+    if (macHost || !gpuBackend) return;
+    let current = true;
+    void fetch(`/v1/system/gpus?backend=${gpuBackend}`, { headers: SELF_READ })
+      .then(response => (response.ok ? response.json() : null))
+      .then((data: GpuInventory | null) => {
+        if (current && data) setInventory({ backend, gpuBackend, savedBackend: saved.backend, savedGpu: saved.gpu, data });
+      })
+      .catch(() => {
+        if (current) setInventory(null);
+      });
+    return () => { current = false; };
+  }, [backend, gpuBackend, macHost, runtime, saved.backend, saved.gpu]);
+  const cards = inventory?.backend === backend && inventory.gpuBackend === gpuBackend ? inventory.data : null;
+  const unchangedGpu = backend === saved.backend && options.gpu === saved.gpu;
+  const resolvedGpu = unchangedGpu && inventory?.savedBackend === saved.backend && inventory.savedGpu === saved.gpu ? cards?.chosen_uuid : null;
+  const vulkanUuid = backend === 'vulkan' && gpu?.startsWith('GPU-') ? `vulkan:${gpu.slice(4).toLowerCase()}` : null;
+  const previewGpu = cards?.cards?.find(card => card.uuid.toLowerCase() === vulkanUuid)?.uuid;
+  const chosenCard = resolvedGpu ?? previewGpu ?? gpu;
+  const selectedCard = cards?.cards?.find(card => card.uuid === chosenCard);
+  const cardMissing = chosenCard !== null && !selectedCard;
+  const showGpuChoice = !macHost && (options.gpu != null || (gpuBackend && Boolean(cards?.cards?.length)));
 
-  const numberField = (key: NumberKey, label: string, placeholder: string, hint: string, min: number, max: number, step: number) => (
+  const numberField = (key: NumberKey, label: string, placeholder: string, hint: string, min: number, max: number, step: number, hintMore?: string) => (
     <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300">
-      <span className="mb-1.5 block">{label}</span>
+      <span className="mb-1.5 block">{label}{hintMore && <>{' '}<Hint text={hintMore} /></>}</span>
       <input
         type="number"
         min={min}
@@ -290,117 +404,173 @@ export const EngineSettings: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <h4 className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-        <Cpu size={16} className="text-pink-500" /> {t('localEngine')}
-      </h4>
-
       <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
         <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{tt('computeBackendLabel')}</span>
-        <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 sm:grid-cols-4 dark:bg-black/30" role="radiogroup" aria-label={tt('computeBackendLabel')}>
-          {(['auto', 'cuda', 'vulkan', 'cpu'] as const).map(value => (
+        <div
+          className={`mt-2 grid gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-black/30 ${backends.length === 5
+            ? 'grid-cols-6 max-sm:[&>button]:col-span-2 max-sm:[&>button:nth-last-child(-n+2)]:col-span-3 sm:grid-cols-5'
+            : backends.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}
+          role="radiogroup"
+          aria-label={tt('computeBackendLabel')}
+        >
+          {backends.map(value => (
             <button
               key={value}
               type="button"
               role="radio"
               aria-checked={options.backend === value}
-              onClick={() => setOptions(current => ({ ...current, backend: value }))}
+              disabled={value === 'hip' && !hip?.installed}
+              onClick={() => setOptions(current => {
+                if (current.backend === value) return current;
+                if (value === 'cpu') return { ...current, backend: value };
+                const compatibleBackend = value === 'cuda' || value === 'vulkan'
+                  || (value === 'auto' && current.backend !== 'hip');
+                const keepGpu = compatibleBackend && typeof current.gpu === 'string'
+                  && (current.gpu.startsWith('GPU-') || (value === 'vulkan' && current.backend === 'cpu' && current.gpu.startsWith('vulkan:')));
+                return { ...current, backend: value, gpu: keepGpu ? current.gpu : null };
+              })}
               className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${options.backend === value ? 'bg-white text-black shadow-xs dark:bg-zinc-700 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
             >
               {tt(`computeBackend_${value}`)}
             </button>
           ))}
         </div>
-        <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt(`computeBackendHint_${options.backend}`)}</span>
-        {setup?.hardware?.onProcessor && <span className="mt-2 block text-xs leading-5 text-amber-700 dark:text-amber-300">{tt('songsOnProcessor')}</span>}
-        {setup?.hardware?.shortOfSmallestSet && (
-          <span className="mt-2 block text-xs leading-5 text-amber-700 dark:text-amber-300">
-            {tt('cardShortOfSet').replace('{have}', (setup.hardware.totalVramGb ?? 0).toFixed(1)).replace('{need}', String(setup.hardware.shortOfSmallestSet))}
-          </span>
+        <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt(macHost && options.backend !== 'cpu' ? 'computeBackendHint_macAuto' : `computeBackendHint_${options.backend}`)}</span>
+        {!macHost && (hip?.platform_supported || options.backend === 'hip') && hip && (
+          <div className="mt-2 space-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+            <div>{[hip.gfx, hip.driver].filter(Boolean).join(' · ')}</div>
+            {hip.reason && <Notice variant="plain" tone="info" text={ruFixSettings[language].hipUnavailable}><ReasonDetails text={hip.reason} /></Notice>}
+            {hip.download?.error && <FailureNote failure={{ key: 'hipDownload', detail: hip.download.error }} action={{ label: tt('hipInstall'), run: () => void controlHip('POST') }} />}
+            {hip.installing ? (
+              <div>
+                <span role="status">{tt('hipInstalling')}</span>
+                {Boolean(hip.download?.total_bytes) && <progress max={hip.download!.total_bytes} value={hip.download!.downloaded_bytes} />}
+                {!hip.download?.done && <button type="button" onClick={() => void controlHip('DELETE')}>{tt('hipCancel')}</button>}
+              </div>
+            ) : hip.supported && !hip.installed && (
+              <SecondaryButton onClick={() => void controlHip('POST')}>
+                {tt('hipInstall')}{hip.missing_bytes > 0 ? ` · ${formatSize(hip.missing_bytes, language)}` : ''}
+              </SecondaryButton>
+            )}
+          </div>
         )}
-        {setup?.engine_on_processor && <span className="mt-2 block text-xs leading-5 text-amber-700 dark:text-amber-300">{tt('engineOnProcessorHint')}</span>}
+        {setup?.hardware?.onProcessor && <span className="mt-2 block"><Notice variant="plain" role={null} text={tt('songsOnProcessor')} /></span>}
+        {setup?.hardware?.shortOfSmallestSet && (
+          <span className="mt-2 block"><Notice variant="plain" role={null}
+            text={tt('cardShortOfSet').replace('{have}', (setup.hardware.totalVramGb ?? 0).toFixed(1)).replace('{need}', String(setup.hardware.shortOfSmallestSet))} /></span>
+        )}
+        {setup?.engine_on_processor && <span className="mt-2 block"><Notice variant="plain" role={null} text={tt('engineOnProcessorHint')} /></span>}
       </div>
 
-      {cards?.cards && (cards.cards.length > 1 || (chosenCard !== null && !cards.cards.some(card => card.index === chosenCard))) && (
-        <label className="block rounded-xl border border-zinc-200 p-3 dark:border-white/10">
+      <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
+        <WhereItRuns trainingVram={trainingVram} failure={trainingFailure} />
+      </div>
+
+      {(showGpuChoice || runningGpu) && (
+        <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
           <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{t('gpuChoice')}</span>
-          <select
-            value={chosenCard === null ? '' : String(chosenCard)}
-            onChange={event => setOptions(current => ({ ...current, gpu: event.target.value === '' ? null : Number(event.target.value) }))}
-            className={`${CONTROL} mt-2`}
-          >
-            <option value="">{t('gpuChoiceFirst')}</option>
-            {chosenCard !== null && !cards.cards.some(card => card.index === chosenCard) && <option value={String(chosenCard)}>{t('gpuChoiceMissing').replace('{index}', String(chosenCard))}</option>}
-            {cards.cards.map(card => <option key={card.index} value={card.index}>{`${card.index}: ${card.name} · ${card.memory_gb.toFixed(0)} GB`}</option>)}
-          </select>
-          {chosenCard !== null && !cards.cards.some(card => card.index === chosenCard) ? (
-            <span className="mt-2 block text-xs leading-5 text-amber-600 dark:text-amber-300">{t('gpuChoiceGone').replace('{index}', String(chosenCard))}</span>
-          ) : (
-            <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-              {chosenCard !== runningCard ? t('gpuChoiceRestart') : t('gpuChoiceHint')}
+          {showGpuChoice && (
+            <Select<string>
+              label={t('gpuChoice')}
+              value={chosenCard === null ? '' : String(chosenCard)}
+              onChange={gpu => setOptions(current => ({ ...current, gpu: gpu || null }))}
+              className="mt-2"
+              inputClassName={CONTROL}
+              options={[
+                { value: '', label: t('gpuChoiceFirst') },
+                ...(cardMissing ? [{ value: String(chosenCard), label: t('gpuChoiceMissing').replace('{index}', String(chosenCard)) }] : []),
+                ...(cards?.cards ? cards.cards.map(card => ({ value: card.uuid, label: `${card.index}: ${card.name} · ${formatSize(card.memory_gb * 1024 ** 3, language, 0)}` })) : []),
+              ]}
+            />
+          )}
+          {runningGpu && <p className="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400">{gpuText[language].running}: {runningGpu}</p>}
+          {showGpuChoice && cardMissing && (
+            <div className="mt-2">
+              <Notice variant="plain" role={null} text={cards?.chosen_missing || t('gpuChoiceGone').replace('{index}', String(chosenCard))} />
+              <SecondaryButton className="mt-2" onClick={() => setOptions(current => ({ ...current, gpu: null }))}>{t('clear')}</SecondaryButton>
+            </div>
+          )}
+        </div>
+      )}
+      {gpuReselect && <Notice variant="plain" role={null} text={gpuText[language].reselect} />}
+
+      <div
+        hidden={!engineOptionsSettled}
+        className="rounded-xl border border-zinc-200 p-3 dark:border-white/10"
+        onToggle={event => {
+          const details = event.target;
+          if (details instanceof HTMLDetailsElement && details.parentElement === event.currentTarget) {
+            engineFileInitialized.current = true;
+            setEngineFileOpen(details.open);
+          }
+        }}
+      >
+        <Disclosure open={engineFileOpen} title={
+          <span>
+            {t('engineBinLabel')}
+            {options.engine_bin && <span className="ml-1.5 font-mono text-xs font-normal text-pink-600 dark:text-pink-300">· {options.engine_bin.split(/[\\/]/).pop()}</span>}
+          </span>
+        }>
+          <input
+            type="text"
+            value={options.engine_bin ?? ''}
+            onChange={event => setOptions(current => ({ ...current, engine_bin: event.target.value === '' ? null : event.target.value }))}
+            spellCheck={false}
+            placeholder={t('engineBinBundled')}
+            className={`${CONTROL} font-mono text-xs`}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void browseEngine()}
+              disabled={busy || picking}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:opacity-50 dark:border-white/15 dark:text-zinc-200"
+            >
+              {picking ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />} {t('engineBinBrowse')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOptions(current => ({ ...current, engine_bin: null }))}
+              disabled={!options.engine_bin || busy}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:opacity-50 dark:border-white/15 dark:text-zinc-200"
+            >
+              {t('engineBinBundled')}
+            </button>
+          </div>
+          <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{t('engineBinHint')}{' '}<Hint text={t('engineBinHintMore')} /></span>
+          {runtime && (
+            <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">
+              {runtime.running_executable ? `${t('engineBinRunning')}: ${runtime.running_executable}` : runtime.engine_starting ? t('engineBinStarting') : t('engineBinNotRunning')}
+              {runtime.executable && runtime.executable !== runtime.running_executable ? ` · ${t('engineBinNextStart')}: ${runtime.executable}` : ''}
+              {runtime.executable_source === 'environment' ? ` · ${t('engineBinEnvOverride')}` : ''}
             </span>
           )}
-        </label>
-      )}
-
-      <div className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-        <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{t('engineBinLabel')}</span>
-        <input
-          type="text"
-          value={options.engine_bin ?? ''}
-          onChange={event => setOptions(current => ({ ...current, engine_bin: event.target.value === '' ? null : event.target.value }))}
-          spellCheck={false}
-          placeholder={t('engineBinBundled')}
-          className={`${CONTROL} mt-2 font-mono text-xs`}
-        />
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void browseEngine()}
-            disabled={busy || picking}
-            className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:opacity-50 dark:border-white/15 dark:text-zinc-200"
-          >
-            {picking ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />} {t('engineBinBrowse')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setOptions(current => ({ ...current, engine_bin: null }))}
-            disabled={!options.engine_bin || busy}
-            className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:opacity-50 dark:border-white/15 dark:text-zinc-200"
-          >
-            {t('engineBinBundled')}
-          </button>
-        </div>
-        <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{t('engineBinHint')}</span>
-        {runtime && (
-          <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-            {runtime.running_executable ? `${t('engineBinRunning')}: ${runtime.running_executable}` : runtime.engine_starting ? t('engineBinStarting') : t('engineBinNotRunning')}
-            {runtime.executable && runtime.executable !== runtime.running_executable ? ` · ${t('engineBinNextStart')}: ${runtime.executable}` : ''}
-            {runtime.executable_source === 'environment' ? ` · ${t('engineBinEnvOverride')}` : ''}
-          </span>
-        )}
+        </Disclosure>
       </div>
 
       <label className="block rounded-xl border border-zinc-200 p-3 dark:border-white/10">
         <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{t('keepLoadedLabel')}</span>
-        <select
+        <Select<string>
+          label={tt('keepLoadedLabel')}
           value={options.keep_loaded}
-          onChange={event => setOptions(current => ({ ...current, keep_loaded: event.target.value as KeepLoaded }))}
-          className={`${CONTROL} mt-2`}
-        >
-          <option value="auto">{tt('keepLoadedAuto')}</option>
-          <option value="yes">{tt('keepLoadedYes')}</option>
-          <option value="no">{tt('keepLoadedNo')}</option>
-        </select>
+          onChange={keep => setOptions(current => ({ ...current, keep_loaded: keep as KeepLoaded }))}
+          className="mt-2"
+          inputClassName={CONTROL}
+          options={[{ value: 'auto', label: tt('keepLoadedAuto') }, { value: 'yes', label: tt('keepLoadedYes') }, { value: 'no', label: tt('keepLoadedNo') }]}
+        />
         <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{t('keepLoadedHint')}</span>
+        {audioCppKeep && (
+          <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">audio.cpp · {keepLoadedNow(audioCppKeep, tt)}</span>
+        )}
         {inEffect?.keep_loaded !== undefined && (
           <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{keepLoadedNow(inEffect, tt)}</span>
         )}
       </label>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {numberField('max_batch', t('maxBatchLabel'), '1', t('maxBatchHint'), 1, 8, 1)}
+        {numberField('max_batch', t('maxBatchLabel'), '1', t('maxBatchHint'), 1, 8, 1, t('maxBatchHintMore'))}
         {numberField('max_seq', t('maxSeqLabel'), tt('maxSeqAuto'), t('maxSeqHintYue'), 8192, 24576, 1024)}
-        {numberField('chunk_overlap_seconds', t('chunkOverlapLabel'), '30', t('chunkOverlapHint'), 0, 45, 1)}
+        {numberField('chunk_overlap_seconds', t('chunkOverlapLabel'), '30', t('chunkOverlapHint'), 0, 45, 1, t('chunkOverlapHintMore'))}
       </div>
       {inEffect && (
         <div className="-mt-1 space-y-0.5 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
@@ -424,73 +594,72 @@ export const EngineSettings: React.FC = () => {
             <span className="block">{tt('narChunkNow').replace('{s}', String(inEffect.nar_chunk_seconds))}</span>
           )}
           {savedMaxSeq != null && savedMaxSeq !== inEffect.max_seq && (
-            <span className="block text-amber-600 dark:text-amber-300">{tt('maxSeqPending').replace('{n}', String(savedMaxSeq))}</span>
+            <span className="block"><Notice variant="plain" role={null} text={tt('maxSeqPending').replace('{n}', String(savedMaxSeq))} /></span>
           )}
         </div>
       )}
 
-      <label className="block rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-        <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{tt('flashAttentionLabel')}</span>
-        <select
-          value={options.flash_attention}
-          onChange={event => setOptions(current => ({ ...current, flash_attention: event.target.value as FlashAttention }))}
-          className={`${CONTROL} mt-2`}
-        >
-          <option value="auto">{tt('flashAttentionAuto')}</option>
-          <option value="on">{tt('flashAttentionOn')}</option>
-          <option value="off">{tt('flashAttentionOff')}</option>
-        </select>
-        <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt('flashAttentionHint')}</span>
-      </label>
-
-      <label className="block rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-        <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{tt('kvCacheLabel')}</span>
-        <select
-          value={options.kv_cache}
-          onChange={event => setOptions(current => ({ ...current, kv_cache: event.target.value as KvCache }))}
-          className={`${CONTROL} mt-2`}
-        >
-          <option value="auto">{tt('kvCacheAuto')}</option>
-          <option value="f16">F16</option>
-          <option value="q8" disabled={kvQ8Off !== null}>Q8</option>
-        </select>
-        <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt('kvCacheHint')}</span>
-        {kvQ8Off !== null && (
-          <span className="mt-1 block text-xs leading-5 text-amber-600 dark:text-amber-300">
-            {kvQ8Off === 'processor' ? tt('kvQ8OffProcessor') : kvQ8Off === 'vulkan' ? tt('kvQ8OffVulkan') : tt('kvQ8OffFlashAttention')}
-          </span>
-        )}
-        {kvCacheNow && <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{kvCacheNowLine(tt, kvCacheNow)}</span>}
-      </label>
-
       <details className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-zinc-500">{t('diagnostics')}</summary>
-        <div className="mt-3 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <summary className="min-h-6 cursor-pointer text-sm font-medium text-zinc-800 dark:text-zinc-100">{cardText.fineTuning}</summary>
+        <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">{cardText.fineTuningHint}</p>
+        <div className="mt-2 divide-y divide-zinc-100 dark:divide-white/5">
+          <label className="block py-2">
+            <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{tt('flashAttentionLabel')}{' '}<Hint text={tt('flashAttentionHintMore')} /></span>
+            <Select<string>
+              label={tt('flashAttentionLabel')}
+              value={options.flash_attention}
+              onChange={mode => setOptions(current => ({ ...current, flash_attention: mode as FlashAttention }))}
+              className="mt-2"
+              inputClassName={CONTROL}
+              options={[{ value: 'auto', label: tt('flashAttentionAuto') }, { value: 'on', label: tt('flashAttentionOn') }, { value: 'off', label: tt('flashAttentionOff') }]}
+            />
+            <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt('flashAttentionHint')}</span>
+          </label>
+
+          <label className="block py-2">
+            <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{tt('kvCacheLabel')}{' '}<Hint text={tt('kvCacheHintMore')} /></span>
+            <Select<string>
+              label={tt('kvCacheLabel')}
+              value={options.kv_cache}
+              onChange={cache => setOptions(current => ({ ...current, kv_cache: cache as KvCache }))}
+              className="mt-2"
+              inputClassName={CONTROL}
+              options={[{ value: 'auto', label: tt('kvCacheAuto') }, { value: 'f16', label: 'F16' }, { value: 'q8', label: 'Q8', disabled: kvQ8Off !== null }]}
+            />
+            <span className="mt-2 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tt('kvCacheHint')}</span>
+            {kvQ8Off !== null && (
+              <span className="mt-1 block"><Notice variant="plain" role={null}
+                text={kvQ8Off === 'processor' ? tt('kvQ8OffProcessor') : kvQ8Off === 'vulkan' ? tt('kvQ8OffVulkan') : kvQ8Off === 'hip' ? tt('kvQ8OffHip') : tt('kvQ8OffFlashAttention')} /></span>
+            )}
+            {kvCacheNow && <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{kvCacheNowLine(tt, kvCacheNow)}</span>}
+          </label>
+
+          <div className="grid gap-3 py-2 sm:grid-cols-2">
             {numberField('vae_core', t('vaeCoreLabel'), '512', t('vaeCoreHint'), 64, 4096, 64)}
             {numberField('vae_halo', t('vaeHaloLabel'), '16', t('vaeHaloHint'), 0, 256, 4)}
           </div>
+
           <Toggle
             label={t('clampFp16Label')}
             hint={t('clampFp16Hint')}
             checked={options.clamp_fp16}
             onChange={value => setOptions(current => ({ ...current, clamp_fp16: value }))}
           />
-        </div>
-      </details>
 
-      <details className="rounded-xl border border-zinc-200 p-3 dark:border-white/10">
-        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-zinc-500">{t('extraArgsLabel')}</summary>
-        <div className="mt-3 space-y-2">
-          <textarea
-            value={options.extra_args}
-            onChange={event => setOptions(current => ({ ...current, extra_args: event.target.value }))}
-            rows={2}
-            spellCheck={false}
-            placeholder="--flag value --other=1"
-            className={`${CONTROL} resize-y font-mono text-xs`}
-          />
-          <span className="block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{t('extraArgsHint')}</span>
+          <div className="py-2">
+            <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-100">{t('extraArgsLabel')}{' '}<Hint text={t('extraArgsHintMore')} /></span>
+            <div className="mt-2 space-y-2">
+              <textarea
+                value={options.extra_args}
+                onChange={event => setOptions(current => ({ ...current, extra_args: event.target.value }))}
+                rows={2}
+                spellCheck={false}
+                placeholder="--flag value --other=1"
+                className={`${CONTROL} resize-y font-mono text-xs`}
+              />
+              <span className="block text-xs leading-5 text-zinc-500 dark:text-zinc-400">{t('extraArgsHint')}</span>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -501,13 +670,13 @@ export const EngineSettings: React.FC = () => {
           disabled={!dirty || busy}
           className="inline-flex items-center gap-2 rounded-lg bg-linear-to-r from-orange-500 to-pink-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : null} {t('saveAndRestartEngine')}
+          {busy ? <Loader2 size={14} className="animate-spin" /> : null} {gpuOnly ? gpuText[language].save : t('saveAndRestartEngine')}
         </button>
         <button
           type="button"
           // A restart applies what is saved, so anything typed and not saved
           // is saved first: the button does what the page shows.
-          onClick={() => void (dirty ? save() : restart())}
+          onClick={() => void (dirty ? save(true) : restart())}
           disabled={busy}
           className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:border-pink-400 hover:text-pink-600 disabled:opacity-50 dark:border-white/15 dark:text-zinc-200"
         >
@@ -515,6 +684,7 @@ export const EngineSettings: React.FC = () => {
         </button>
       </div>
 
+      <h4 className="pt-2 text-[11px] font-bold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{cardText.diagnostics}</h4>
       <div className="rounded-xl border border-zinc-200 dark:border-white/10">
         <button
           type="button"
@@ -538,9 +708,7 @@ export const EngineSettings: React.FC = () => {
         </p>
       )}
       {error && (
-        <p role="alert" className="flex items-center gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-          <AlertTriangle size={14} /> {error}
-        </p>
+        <FailureNote compact failure={error} onClose={() => setError(null)} />
       )}
     </div>
   );

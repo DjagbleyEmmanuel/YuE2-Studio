@@ -1,0 +1,338 @@
+//! HOT-Step's native MuLaCover job, conditioned by the selected song's lead sheet.
+use super::*;
+use crate::{hotstep_cover_assets as assets, hotstep_cover_rolls as rolls};
+use crate::hotstep_generation::{self, Family};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+pub(super) const ENGINE: &str = "hotstep";
+pub(super) const PROFILE: &str = "heartmula-mulacover";
+const MODEL: &str = "MuLaCover";
+const INSTALL_SCOPE: &str = "hotstep-mulacover";
+
+fn install_scope(model: &str) -> Option<&str> {
+    match model {
+        PROFILE => Some(INSTALL_SCOPE),
+        crate::hotstep_sa3::PROFILE => Some(crate::hotstep_sa3::INSTALL_SCOPE),
+        crate::hotstep_heartmula::PROFILE => Some(crate::hotstep_heartmula::SCOPE),
+        hotstep_generation::PROFILE | hotstep_generation::ACE_PROFILE | hotstep_generation::YUE_PROFILE => Some(model),
+        _ => None,
+    }
+}
+
+pub(super) async fn cancel_install(
+    State(state): State<AppState>,
+    Json(request): Json<audio_cpp_music::InstallModel>,
+) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
+    let scope = install_scope(&request.model)
+        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, "Unknown managed HOT-Step model.".into()))?;
+    Ok(Json(serde_json::json!({"cancelled": downloader(&state).cancel_for(scope).await})))
+}
+
+fn runtime_supported(server: bool, managed_revision: Option<&str>) -> bool {
+    server || managed_revision.is_some()
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+
+    #[test]
+    fn mulacover_requires_a_discovered_server_or_supported_runtime() {
+        assert!(!runtime_supported(false, None));
+        assert!(runtime_supported(true, None));
+        assert!(runtime_supported(false, Some("known")));
+    }
+
+    #[test]
+    fn model_cancel_targets_the_install_scope() {
+        assert_eq!(install_scope(PROFILE), Some(INSTALL_SCOPE));
+        assert_eq!(install_scope(hotstep_generation::ACE_PROFILE), Some(hotstep_generation::ACE_PROFILE));
+        assert_eq!(install_scope(crate::hotstep_sa3::PROFILE), Some(crate::hotstep_sa3::INSTALL_SCOPE));
+        assert_eq!(install_scope("midi"), None);
+    }
+}
+
+fn downloader(state: &AppState) -> Arc<downloads::Downloader> {
+    state.hotstep_cover.clone()
+}
+
+pub(super) async fn profiles(State(state): State<AppState>) -> Json<Value> {
+    let downloader = downloader(&state);
+    let server = assets::server(&downloader).is_some_and(|path| path.is_file());
+    let missing_assets = assets::missing(&downloader);
+    let mut missing: Vec<_> = missing_assets
+        .iter()
+        .map(|asset| asset.label)
+        .collect();
+    if !server {
+        missing.push("HOT-Step server");
+    }
+    let download = downloader.active_for(INSTALL_SCOPE).await;
+    let installing = download.as_ref().is_some_and(|progress| !progress.done);
+    Json(serde_json::json!({
+        "engine": ENGINE, "engine_installed": server,
+        "profiles": [{"id": PROFILE, "label": "MuLaCover · HOT-Step · BF16", "ready": missing.is_empty(), "missing": missing,
+            "missing_bytes": missing_assets.iter().map(|asset| asset.bytes).sum::<u64>(), "installing": installing, "download": download,
+            "install_path": runtime_supported(server, assets::managed_revision()).then_some("/v1/music/native/hotstep/install")},
+            crate::hotstep_sa3::profile(&state, server).await, crate::hotstep_heartmula::profile(&state, server).await,
+            hotstep_generation::profile(&state, server, Family::MiniMax).await,
+            hotstep_generation::profile(&state, server, Family::Ace).await,
+            hotstep_generation::profile(&state, server, Family::Yue).await]
+    }))
+}
+
+pub(super) async fn install(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, (StatusCode, Json<ApiError>)> {
+    let downloader = downloader(&state);
+    let server = assets::server(&downloader).is_some_and(|path| path.is_file());
+    if !runtime_supported(server, assets::managed_revision()) {
+        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "Configure a HOT-Step server before downloading the MuLaCover weights.".into()));
+    }
+    let missing = assets::missing(&downloader);
+    downloader
+        .install_all(INSTALL_SCOPE, &missing)
+        .await
+        .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, format!("{error:#}")))?;
+    Ok(Json(
+        serde_json::json!({"ready": assets::ready(&downloader)}),
+    ))
+}
+
+fn payload(request: &CreateMusicJobRequest, abc: &str) -> anyhow::Result<Value> {
+    let duration = request.duration_seconds.unwrap_or(20.0);
+    let steps = request.steps.unwrap_or(10);
+    let seed = request.seed.unwrap_or(1234);
+    let cfg = request.cfg_scale.unwrap_or(1.5);
+    anyhow::ensure!(
+        (1.0..=300.0).contains(&duration),
+        "HOT-Step cover duration must be between 1 and 300 seconds."
+    );
+    anyhow::ensure!(seed >= 0, "The HOT-Step seed must be nonnegative.");
+    anyhow::ensure!(steps > 0, "The HOT-Step codec needs at least one step.");
+    anyhow::ensure!(
+        cfg.is_finite() && cfg > 0.0,
+        "The HOT-Step guidance scale must be positive."
+    );
+    let rolls = rolls::from_abc(abc)?;
+    Ok(serde_json::json!({
+        "variant": MODEL, "lyrics": request.lyrics, "tags": request.style, "seed": seed,
+        "duration_s": duration.round(), "cfg_scale": cfg, "codec_steps": steps, "rolls": rolls,
+    }))
+}
+
+pub(super) async fn submit(
+    state: AppState,
+    request: CreateMusicJobRequest,
+    model: String,
+    attempt: u32,
+) -> (StatusCode, Json<MusicJob>) {
+    let submitted = std::time::Instant::now();
+    let reject = |status, reason: String| {
+        (
+            status,
+            Json(failed_request_job(request.clone(), ENGINE.into(), reason)),
+        )
+    };
+    if model != PROFILE {
+        return reject(
+            StatusCode::BAD_REQUEST,
+            "Choose the HOT-Step MuLaCover profile.".into(),
+        );
+    }
+    let Some(source) = request.cover_of.as_deref() else {
+        return reject(
+            StatusCode::BAD_REQUEST,
+            "Choose the original song from the library.".into(),
+        );
+    };
+    let original = match cover_source(&state.library, source, attempt > 0) {
+        Ok(song) => song,
+        Err((status, reason)) => return reject(status, reason),
+    };
+    if !state
+        .library
+        .media_path_for_song(&original)
+        .is_some_and(|path| path.is_file())
+    {
+        return reject(
+            StatusCode::BAD_REQUEST,
+            "The original song has no audio.".into(),
+        );
+    }
+    let abc = request
+        .abc
+        .as_deref()
+        .or_else(|| original.generation_settings["abc"].as_str())
+        .unwrap_or_default();
+    let body = match payload(&request, abc) {
+        Ok(body) => body,
+        Err(error) => return reject(StatusCode::BAD_REQUEST, format!("{error:#}")),
+    };
+    let format = request.output_format.as_deref().unwrap_or("flac");
+    if let Err(error) = validate_output_format(format) {
+        return reject(StatusCode::BAD_REQUEST, error);
+    }
+    let downloader = downloader(&state);
+    if !assets::ready(&downloader) {
+        return reject(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Install the HOT-Step runtime and MuLaCover weights in Create.".into(),
+        );
+    }
+    let Ok(lease) = state.engine_use.clone().try_write_owned() else {
+        return reject(
+            StatusCode::CONFLICT,
+            "The local music engine is busy.".into(),
+        );
+    };
+    if state.jobs.read().await.values().any(song_in_engine)
+        || state.training.active_run().await.is_some()
+    {
+        return reject(
+            StatusCode::CONFLICT,
+            "Wait for active generation or training to finish.".into(),
+        );
+    }
+    if let Err(error) = state.ace_runtime.stop().await {
+        return reject(StatusCode::CONFLICT, format!("ACE-Step is busy: {error:#}"));
+    }
+    state.minimax.stop().await;
+    evict_kept_models(&state, "before HOT-Step cover generation").await;
+    let job = MusicJob {
+        derived: Some(derivation(
+            &original,
+            "cover",
+            serde_json::json!({"model": MODEL}),
+        )),
+        id: format!("hotstep-{}", uuid_suffix()),
+        client_ref: request.client_ref.clone(),
+        submitted_at: unix_millis(),
+        engine_id: ENGINE.into(),
+        cover_prompt: request.cover_prompt.clone(),
+        title: Some(titled(&request, &state.adapters)),
+        status: MusicJobStatus::Running,
+        dispatch: MusicJobDispatch::Local,
+        phase: MusicJobPhase::Running,
+        style: request.style.clone(),
+        lyrics: request.lyrics.clone(),
+        duration_seconds: body["duration_s"].as_f64().unwrap_or_default(),
+        generation_settings: serde_json::json!({
+            "music_source":request.music_source, "family":"mulacover", "profile_id": PROFILE,
+            "quantization":"LM BF16 / Flow Q8_0", "runtime_revision": assets::managed_revision(),
+            "cover_of":source, "abc":abc, "roll_version":1, "roll_length":body["rolls"]["length"],
+            "duration_seconds":body["duration_s"], "steps":body["codec_steps"], "seed":body["seed"],
+            "guidance_scale":body["cfg_scale"], "output_format":format,
+        }),
+        song: None,
+        songs: vec![],
+        message: "MuLaCover is generating through HOT-Step.".into(),
+        code: None,
+        params: None,
+        playlist_id: request.playlist_id.clone(),
+        laid: None,
+        card_memory_short: false,
+        tracks_asked: Some(1),
+    };
+    let mut stored = serde_json::json!(request);
+    stored["abc"] = Value::String(abc.into());
+    if let Err(error) = state
+        .library
+        .save_music_job(&stored_job(&job, stored, attempt))
+    {
+        return reject(StatusCode::INTERNAL_SERVER_ERROR, error.to_string());
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    state
+        .audio_cpp_music_stops
+        .write()
+        .await
+        .insert(job.id.clone(), stop.clone());
+    state.jobs.write().await.insert(job.id.clone(), job.clone());
+    let accepted = job.clone();
+    let exe = assets::server(&downloader).expect("readiness checks the executable");
+    let directory = assets::model_folder(&downloader);
+    let format = format.to_owned();
+    tokio::spawn(async move {
+        let _lease = lease;
+        let outcome = match render(&exe, &directory, body, &stop, false).await {
+            Ok(wav) => tokio::task::spawn_blocking(move || {
+                native_music_jobs::shape_output(wav, &format, None, (0.0, 0.0))
+            })
+            .await
+            .context("HOT-Step output worker stopped")
+            .and_then(|result| result),
+            Err(error) => Err(error),
+        };
+        audio_cpp_music::complete_local(&state, &job.id, MODEL, PROFILE, "hotstep.mulacover", submitted, outcome).await;
+        state.audio_cpp_music_stops.write().await.remove(&job.id);
+    });
+    (StatusCode::ACCEPTED, Json(accepted))
+}
+
+use crate::hotstep_runtime::json_response;
+
+pub(super) async fn render(
+    exe: &std::path::Path,
+    models: &std::path::Path,
+    request: Value,
+    stop: &AtomicBool,
+    synth: bool,
+) -> anyhow::Result<Vec<u8>> {
+    let (_child, http, url, props) =
+        crate::hotstep_runtime::start(exe, models, "/heartmula/props", stop).await?;
+    anyhow::ensure!(
+        props[if synth { "synth_ready" } else { "cover_ready" }] == true,
+        "HOT-Step HeartMuLa profile is unavailable: {}",
+        props["cover_error"]
+    );
+    let route = if synth { "synth" } else { "cover" };
+    let accepted = json_response(
+        http.post(format!("{url}/heartmula/{route}?format=wav16"))
+            .json(&request)
+            .send()
+            .await?,
+    )
+    .await?;
+    let id = accepted["id"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .context("HOT-Step returned no valid job ID.")?;
+    loop {
+        anyhow::ensure!(!stop.load(Ordering::SeqCst), "Stopped.");
+        let job = json_response(
+            http.get(format!("{url}/heartmula/job"))
+                .query(&[("id", id)])
+                .send()
+                .await?,
+        )
+        .await?;
+        match job["status"].as_str() {
+            Some("done") => {
+                if synth && request["adapter"].is_string() {
+                    anyhow::ensure!(job["pick"]["adapter"].as_str().zip(request["adapter"].as_str()).is_some_and(|(actual, expected)|
+                        std::path::Path::new(actual) == std::path::Path::new(expected)),
+                        "HOT-Step did not report the requested HeartMuLa adapter.");
+                }
+                break;
+            },
+            Some("queued" | "running" | "pending") => {}
+            _ => anyhow::bail!("HOT-Step cover failed: {job}"),
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let audio = http
+        .get(format!("{url}/job"))
+        .query(&[("id", id), ("result", "1")])
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    anyhow::ensure!(
+        audio.starts_with(b"RIFF"),
+        "HOT-Step returned no WAV audio."
+    );
+    Ok(audio.to_vec())
+}

@@ -13,21 +13,26 @@ name = "music-server"
 path = "src/main.rs"
 
 [dependencies]
+async-trait = "0.1"
+bytes = "1"
+minisign-verify = "0.3"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 anyhow.workspace = true
 # A song deleted for good sends its files to the system's recycle bin, as Dub Studio does with a project.
 trash = "5"
 # Dub Studio's vocal separator: Mel-Band RoFormer through BSRoFormer.cpp.
-dub-sep = { git = "https://github.com/timoncool/dub-studio", rev = "bd27e1179221c7dc546177bdf6afa2f60ecc6791" }
+dub-sep = { git = "https://github.com/timoncool/dub-studio", rev = "f0f3ddaede93a9e0787b48d07302f80627a656a7" }
 # audio.cpp's server: HT-Demucs, MuScriptor and SheetSage2.
 acpp-server.workspace = true
 # Programs of the computer and downloaded ones started without the AppImage's libraries (dub_core::proc).
-dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "bd27e1179221c7dc546177bdf6afa2f60ecc6791", features = ["ort"] }
+dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "f0f3ddaede93a9e0787b48d07302f80627a656a7", features = ["ort"] }
 # "today" and dates the agent names, in this computer's time zone.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The folder picker for "use models I already have", the same crate Dub Studio uses.
 rfd = "0.18"
 base64.workspace = true
 hound = "3.5"
+cpal = "0.18"
 axum.workspace = true
 fs2.workspace = true
 futures-util.workspace = true
@@ -40,7 +45,7 @@ flate2.workspace = true
 lofty = "0.25.4"
 # The pattern a track without a cover of its own wears (DiceBear, CC0 styles), and
 # the PNG it is written into the track as.
-dicebear-core = "=11.0.0-rc.2"
+dicebear-core = "=11.0.0-rc.3"
 dicebear-styles = { version = "=11.0.0-rc.3", default-features = false, features = ["waves", "squircles", "blobs", "constellation", "disco", "glass", "identicon", "landscape", "loops", "marbles", "patchwork", "planets", "rings", "shadows", "shape-grid", "shapes", "slice", "stack", "stripes", "triangles", "weave"] }
 resvg = { version = "0.50", default-features = false }
 reqwest.workspace = true
@@ -52,13 +57,14 @@ sha2.workspace = true
 symphonia.workspace = true
 sysinfo.workspace = true
 # Studio Hub: anonymous statistics and the news feed (telemetry only after the start screen showed its choice).
-studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "34ac5dd132a23aec0cce29f5efbebc6de996cb9c" }
+studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "ed1da88d102c9a775216f33f334d4593710d8132" }
 ort.workspace = true
 realfft = "3.5"
 regex = "1"
 encoding_rs = "0.8"
 unicode-normalization-alignments = "0.1.12"
 tempfile = "3"
+same-file = "1"
 dub-tcpp.workspace = true
 rusqlite.workspace = true
 tokio.workspace = true
@@ -70,8 +76,12 @@ zip.workspace = true
 tar.workspace = true
 lzma-rust2.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# Loads system libsoxr on Unix and queries Vulkan video memory on Linux.
+libloading = "0.8"
+
 [target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 # The model folders moved to another disk leave a junction where they were (model_storage).
 junction = "2.1"
 

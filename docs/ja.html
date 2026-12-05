@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>YuE2 Studio — 編集できる楽譜つきのフルソングを自分の GPU で</title>
-<meta name="description" content="YuE2 ソングモデルのデスクトップスタジオ。スタイルと歌詞から、ボーカル入りのフルソングとその楽譜を生成します。カバー、完全な再現、カラオケ。単一の実行ファイル、Python 不要、NVIDIA の GPU でオフライン動作。" />
+<title>YuE2 Studio — YuE2、ACE-Step、MiniMax で音楽制作</title>
+<meta name="description" content="YuE2、ACE-Step、MiniMax をひとつの音楽スタジオで。曲とプレイリストを取り込み、テイクを聴き比べ、RVC で別の歌声を試せます。" />
 <link rel="canonical" href="https://timoncool.github.io/YuE2-Studio/ja.html" />
 <link rel="alternate" hreflang="en" href="https://timoncool.github.io/YuE2-Studio/" />
 <link rel="alternate" hreflang="ru" href="https://timoncool.github.io/YuE2-Studio/ru.html" />
@@ -12,22 +12,23 @@
 <link rel="alternate" hreflang="ja" href="https://timoncool.github.io/YuE2-Studio/ja.html" />
 <link rel="alternate" hreflang="ko" href="https://timoncool.github.io/YuE2-Studio/ko.html" />
 <link rel="alternate" hreflang="pt" href="https://timoncool.github.io/YuE2-Studio/pt.html" />
+<link rel="alternate" hreflang="hu" href="https://timoncool.github.io/YuE2-Studio/hu.html" />
 <link rel="alternate" hreflang="x-default" href="https://timoncool.github.io/YuE2-Studio/" />
 <link rel="icon" type="image/png" href="logo.png" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="YuE2 Studio" />
-<meta property="og:title" content="YuE2 Studio — 編集できる楽譜つきのフルソングを自分の GPU で" />
-<meta property="og:description" content="YuE2 ソングモデルのデスクトップスタジオ。スタイルと歌詞から、ボーカル入りのフルソングとその楽譜を生成します。カバー、完全な再現、カラオケ。単一の実行ファイル、Python 不要、NVIDIA の GPU でオフライン動作。" />
+<meta property="og:title" content="YuE2 Studio — YuE2、ACE-Step、MiniMax で音楽制作" />
+<meta property="og:description" content="YuE2、ACE-Step、MiniMax をひとつの音楽スタジオで。曲とプレイリストを取り込み、テイクを聴き比べ、RVC で別の歌声を試せます。" />
 <meta property="og:url" content="https://timoncool.github.io/YuE2-Studio/ja.html" />
 <meta property="og:locale" content="ja" />
 <meta property="og:image" content="https://timoncool.github.io/YuE2-Studio/og-ja.jpg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="編集できる楽譜つきのフルソングを、自分の GPU で" />
+<meta property="og:image:alt" content="YuE2、ACE-Step、MiniMax をひとつの音楽スタジオで" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/YuE2-Studio/og-ja.jpg" />
 <link rel="preload" as="image" href="screenshots/ja-01-create.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","@id":"https://timoncool.github.io/YuE2-Studio/#app","name":"YuE2 Studio","url":"https://timoncool.github.io/YuE2-Studio/ja.html","inLanguage":"ja","description":"YuE2 ソングモデルのデスクトップスタジオ。スタイルと歌詞から、ボーカル入りのフルソングとその楽譜を生成します。カバー、完全な再現、カラオケ。単一の実行ファイル、Python 不要、NVIDIA の GPU でオフライン動作。","applicationCategory":"MultimediaApplication","applicationSubCategory":"AI music generation","operatingSystem":"Windows 10, Windows 11","softwareVersion":"4.1.0","fileSize":"331 MB","downloadUrl":"https://github.com/timoncool/YuE2-Studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/YuE2-Studio/og-ja.jpg","screenshot":"https://timoncool.github.io/YuE2-Studio/screenshots/ja-01-create.webp","codeRepository":"https://github.com/timoncool/YuE2-Studio","sameAs":["https://github.com/timoncool/YuE2-Studio"],"author":{"@id":"https://github.com/timoncool#person"},"dateModified":"2026-11-16"},{"@type":"Person","@id":"https://github.com/timoncool#person","name":"Nerual Dreming","url":"https://github.com/timoncool","sameAs":["https://github.com/timoncool","https://t.me/nerual_dreming","https://x.com/nerualdreming","https://artgeneration.me"]},{"@type":"FAQPage","inLanguage":"ja","mainEntity":[{"@type":"Question","name":"どんなグラフィックカードが必要ですか？","acceptedAnswer":{"@type":"Answer","text":"Windows 10/11 x64 と VRAM 6 GB 以上の GPU：NVIDIA（GTX 900 以降）は CUDA で動作。AMD と Intel の Vulkan は実験的です。モデルはスタジオ内から、あなたが決めたときにダウンロードされます。 動作するセットは YuE2-3B バックボーンと VAE。SheetSage2 は任意で、カバーにのみ必要です。 サイズは SheetSage2 を含みます。スタジオはカードで動くセットを事前に選びますが、ダウンロードは常にあなたの判断です。各ファイルは固定された Hugging Face リビジョンに対して SHA-256 で検証され、中断したダウンロードは再開されます。"}},{"@type":"Question","name":"無料ですか？","acceptedAnswer":{"@type":"Answer","text":"はい。スタジオは無料のオープンソースで、モデルもスタジオ内から無料でダウンロードできます。"}},{"@type":"Question","name":"オフラインで使えますか？ 音楽はどこかに送られますか？","acceptedAnswer":{"@type":"Answer","text":"あなたの音楽はあなたのもので、あなたのディスクに残ります。 アカウント不要: 登録するものは何もありません。 テレメトリなし: スタジオは何を生成したかを送信しません。 クラウドは任意: キーを追加するまで何もマシンの外に出ません。追加後もその機能のためだけです。"}},{"@type":"Question","name":"作った曲は使えますか？","acceptedAnswer":{"@type":"Answer","text":"スタジオと yue2.cpp は MIT ライセンス。YuE2-3B と YuE2 VAE の重みは個人クリエイター許可付きの CC BY-NC 4.0 で、個人として活動する音楽家やクリエイターは作った曲を販売・収益化できます。企業は作者からライセンスが必要です。カバーに使う SheetSage2 は CC BY-NC 4.0 です。"}},{"@type":"Question","name":"自分のスタイルで学習させられますか？","acceptedAnswer":{"@type":"Answer","text":"同じアーティストやスタイルの曲から、HOT-Step のトレーナーとレシピで LoRA を自分の GPU で学習。設定はすべて変更でき、データセットはこのスタジオと MiniMax Music3 Studio の間で移せます。"}},{"@type":"Question","name":"AI エージェントから操作できますか？","acceptedAnswer":{"@type":"Answer","text":"Claude Code、Claude Desktop、Cursor をつなぐと、エージェントがスタジオでできることをすべて行います。曲を書いて生成し、データセットを整えて学習し、カバーを描き、動画エディタでクリップを作り、曲を再生し、ウィンドウを見てボタンを押します。モデル向けの書き方のルールが付属するので、スタイルと歌詞はエージェント自身が書きます。 作詞アシスタントに選べば、ローカルモデルの代わりにエージェントが書きます。"}},{"@type":"Question","name":"ダウンロードの中身は？","acceptedAnswer":{"@type":"Answer","text":"既定ではすべてローカル。クラウドキーは、選んだ機能のためにあなたが追加します。"}},{"@type":"Question","name":"どのように作られていますか？","acceptedAnswer":{"@type":"Answer","text":"サービスはデスクトップ実行ファイルに組み込まれ、C++ エンジンを管理します。完成した曲はサービス自身が取り込むため、再読み込みやウィンドウを閉じても結果は失われません。"}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","@id":"https://timoncool.github.io/YuE2-Studio/#app","name":"YuE2 Studio","url":"https://timoncool.github.io/YuE2-Studio/ja.html","inLanguage":"ja","description":"YuE2、ACE-Step、MiniMax をひとつの音楽スタジオで。曲とプレイリストを取り込み、テイクを聴き比べ、RVC で別の歌声を試せます。","applicationCategory":"MultimediaApplication","applicationSubCategory":"AI music generation","operatingSystem":["Windows 10","Windows 11","Linux","macOS"],"softwareVersion":"5.5.0","downloadUrl":"https://github.com/timoncool/YuE2-Studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/YuE2-Studio/og-ja.jpg","screenshot":"https://timoncool.github.io/YuE2-Studio/screenshots/ja-01-create.webp","codeRepository":"https://github.com/timoncool/YuE2-Studio","sameAs":["https://github.com/timoncool/YuE2-Studio"],"author":{"@id":"https://github.com/timoncool#person"},"dateModified":"2026-11-21"},{"@type":"Person","@id":"https://github.com/timoncool#person","name":"Nerual Dreming","url":"https://github.com/timoncool","sameAs":["https://github.com/timoncool","https://t.me/nerual_dreming","https://x.com/nerualdreming","https://artgeneration.me"]},{"@type":"FAQPage","inLanguage":"ja","mainEntity":[{"@type":"Question","name":"どんなグラフィックカードが必要ですか？","acceptedAnswer":{"@type":"Answer","text":"Windows 10/11 x64 対応。ローカルモデルはスタジオ内でダウンロードできます。対応 GPU と必要なメモリはモデルとエンジンによって異なります。下の実測値をご覧ください。 動作するセットは YuE2-3B バックボーンと VAE。SheetSage2 は任意で、カバーにのみ必要です。 サイズは SheetSage2 を含みます。スタジオはカードで動くセットを事前に選びますが、ダウンロードは常にあなたの判断です。各ファイルは固定された Hugging Face リビジョンに対して SHA-256 で検証され、中断したダウンロードは再開されます。"}},{"@type":"Question","name":"無料ですか？","acceptedAnswer":{"@type":"Answer","text":"はい。スタジオは無料のオープンソースで、モデルもスタジオ内から無料でダウンロードできます。"}},{"@type":"Question","name":"オフラインで使えますか？ 音楽はどこかに送られますか？","acceptedAnswer":{"@type":"Answer","text":"あなたの音楽はあなたのもので、あなたのディスクに残ります。 アカウント不要: 登録するものは何もありません。 テレメトリなし: スタジオは何を生成したかを送信しません。 クラウドは任意: キーを追加するまで何もマシンの外に出ません。追加後もその機能のためだけです。"}},{"@type":"Question","name":"作った曲は使えますか？","acceptedAnswer":{"@type":"Answer","text":"スタジオと yue2.cpp は MIT ライセンス。YuE2-3B と YuE2 VAE の重みは個人クリエイター許可付きの CC BY-NC 4.0 で、個人として活動する音楽家やクリエイターは作った曲を販売・収益化できます。企業は作者からライセンスが必要です。カバーに使う SheetSage2 は CC BY-NC 4.0 です。"}},{"@type":"Question","name":"自分のスタイルで学習させられますか？","acceptedAnswer":{"@type":"Answer","text":"同じアーティストやスタイルの曲から、HOT-Step のトレーナーとレシピで LoRA を自分の GPU で学習。設定はすべて変更でき、データセットはこのスタジオと MiniMax Music3 Studio の間で移せます。"}},{"@type":"Question","name":"AI エージェントから操作できますか？","acceptedAnswer":{"@type":"Answer","text":"Claude Code、Claude Desktop、Cursor をつなぐと、エージェントがスタジオでできることをすべて行います。曲を書いて生成し、データセットを整えて学習し、カバーを描き、動画エディタでクリップを作り、曲を再生し、ウィンドウを見てボタンを押します。モデル向けの書き方のルールが付属するので、スタイルと歌詞はエージェント自身が書きます。 作詞アシスタントに選べば、ローカルモデルの代わりにエージェントが書きます。"}},{"@type":"Question","name":"ダウンロードの中身は？","acceptedAnswer":{"@type":"Answer","text":"既定ではすべてローカル。クラウドキーは、選んだ機能のためにあなたが追加します。"}},{"@type":"Question","name":"どのように作られていますか？","acceptedAnswer":{"@type":"Answer","text":"サービスはデスクトップ実行ファイルに組み込まれ、C++ エンジンを管理します。完成した曲はサービス自身が取り込むため、再読み込みやウィンドウを閉じても結果は失われません。"}}]}]}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -132,6 +133,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
   box-shadow: 0 12px 30px rgba(0,0,0,.45);
 }
 
+.gallery-group + .gallery-group { margin-top: 28px; }
+.gallery-group > h3 { margin: 0 0 12px; }
 .gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .gallery figure { margin: 0; }
 .gallery img {
@@ -140,8 +143,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 }
 .gallery figcaption {
   margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.gallery-language { display: block; font-size: 12px; }
 .stars { display: block; }
 
 .steps { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
@@ -165,6 +168,7 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 .answer ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 
 .scroll { overflow-x: auto; margin: 10px 0; }
+.benchmark-scroll:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
@@ -236,6 +240,7 @@ footer p { margin: 0 0 8px; }
       <a href="ja.html" hreflang="ja" aria-current="page">日本語</a>
       <a href="ko.html" hreflang="ko">한국어</a>
       <a href="pt.html" hreflang="pt">Português</a>
+      <a href="hu.html" hreflang="hu">Magyar</a>
     </nav>
   </div></div>
   <div class="wrap bar">
@@ -248,14 +253,14 @@ footer p { margin: 0 0 8px; }
 
 <main class="wrap">
   <section class="hero">
-    <h1>編集できる楽譜つきのフルソングを、自分の GPU で</h1>
-    <p class="lead">YuE2 のためのデスクトップスタジオです。</p>
+    <h1>YuE2、ACE-Step、MiniMax をひとつの音楽スタジオで</h1>
+    <p class="lead">曲を作るときにモデルとエンジンを選べます。</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Windows 版をダウンロード<small data-release>v4.1.0 · 331 MB</small></a>
+      <a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Windows 版をダウンロード<small data-release>v5.5.0</small></a>
       <a class="btn" href="https://github.com/timoncool/YuE2-Studio">GitHub でスター<img class="stars" src="https://img.shields.io/github/stars/timoncool/YuE2-Studio?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="GitHub スター" height="20" /></a>
     </div>
-    <p class="note">Windows 10/11 x64 と VRAM 6 GB 以上の GPU：NVIDIA（GTX 900 以降）は CUDA で動作。AMD と Intel の Vulkan は実験的です。モデルはスタジオ内から、あなたが決めたときにダウンロードされます。</p>
-    <figure class="hero-shot"><img src="screenshots/ja-01-create.webp" alt="曲を書く：スタイル、歌詞、110 のサンプルのひとつを読み込んだ状態。" width="1600" height="1000" fetchpriority="high" /></figure>
+    <p class="note">Windows 10/11 x64 対応。ローカルモデルはスタジオ内でダウンロードできます。対応 GPU と必要なメモリはモデルとエンジンによって異なります。下の実測値をご覧ください。</p>
+    <figure class="hero-shot"><img src="screenshots/ja-01-create.webp" alt="曲を書く：スタイル、歌詞、110 のサンプルのひとつを読み込んだ状態。" width="1440" height="960" fetchpriority="high" /></figure>
   </section>
 
   <section id="listen">
@@ -440,17 +445,34 @@ footer p { margin: 0 0 8px; }
   <section id="screenshots">
     <h2>スクリーンショット</h2>
     <p class="sub">スタジオそのものを、あなたの言語で。</p>
-    <div class="gallery">
-      <figure><img src="screenshots/ja-03-track.webp" alt="完成したトラックと、その歌詞と歌のもとになった楽譜。そのまま再利用できます。" loading="lazy" width="1600" height="1000" /><figcaption>完成したトラックと、その歌詞と歌のもとになった楽譜。そのまま再利用できます。</figcaption></figure>
-      <figure><img src="screenshots/ja-05-models.webp" alt="モデルセット：役割ごとの量子化、ディスク上のファイル、ワンクリックで切り替え。" loading="lazy" width="1600" height="1000" /><figcaption>モデルセット：役割ごとの量子化、ディスク上のファイル、ワンクリックで切り替え。</figcaption></figure>
-      <figure><img src="screenshots/ja-06-lora.webp" alt="LoRA カタログ：スタイル、アーティスト、サウンド。作者を明記し、まとめてダウンロード。" loading="lazy" width="1600" height="1000" /><figcaption>LoRA カタログ：スタイル、アーティスト、サウンド。作者を明記し、まとめてダウンロード。</figcaption></figure>
-      <figure><img src="screenshots/ja-07-dataset.webp" alt="61 曲のデータセット：歌詞とスタイルはスタジオが自動で見つけて書きました。" loading="lazy" width="1600" height="1000" /><figcaption>61 曲のデータセット：歌詞とスタイルはスタジオが自動で見つけて書きました。</figcaption></figure>
-      <figure><img src="screenshots/ja-10-processing.webp" alt="オーディオ処理：ノイズ除去、Spectral Lifter、ボーカルの自然化、VST3 プラグイン、リファレンスへのマスタリング。" loading="lazy" width="1600" height="1000" /><figcaption>オーディオ処理：ノイズ除去、Spectral Lifter、ボーカルの自然化、VST3 プラグイン、リファレンスへのマスタリング。</figcaption></figure>
-      <figure><img src="screenshots/ja-12-derived.webp" alt="ツールで作ったトラックはライブラリに残り、元の曲にリンクします。" loading="lazy" width="1600" height="1000" /><figcaption>ツールで作ったトラックはライブラリに残り、元の曲にリンクします。</figcaption></figure>
-      <figure><img src="screenshots/ja-13-listen.webp" alt="再生中、スタジオの上に浮かぶカーブ付きイコライザーと MilkDrop。" loading="lazy" width="1600" height="1000" /><figcaption>再生中、スタジオの上に浮かぶカーブ付きイコライザーと MilkDrop。</figcaption></figure>
-      <figure><img src="screenshots/ja-14-winamp.webp" alt="ウィンドウ全体が Winamp 2 に：イコライザー、プレイリスト、MilkDrop をスキン付きで。" loading="lazy" width="1600" height="1000" /><figcaption>ウィンドウ全体が Winamp 2 に：イコライザー、プレイリスト、MilkDrop をスキン付きで。</figcaption></figure>
-      <figure><img src="screenshots/ja-16-midi-editor.webp" alt="MIDI г‚Ёгѓ‡г‚Јг‚їгѓјпјљгѓ€гѓ©гѓѓг‚ЇгЃЁйџіз¬¦гЂЃз·Ёй›†гЃ§гЃЌг‚‹г‚ігѓјгѓ‰гЃЁг‚»г‚Їг‚·гѓ§гѓігЂ‚" loading="lazy" width="1600" height="1000" /><figcaption>MIDI г‚Ёгѓ‡г‚Јг‚їгѓјпјљгѓ€гѓ©гѓѓг‚ЇгЃЁйџіз¬¦гЂЃз·Ёй›†гЃ§гЃЌг‚‹г‚ігѓјгѓ‰гЃЁг‚»г‚Їг‚·гѓ§гѓігЂ‚</figcaption></figure>
+    <div class="gallery-group" role="group" aria-labelledby="screenshots-new">
+      <h3 id="screenshots-new">5.0 の新機能</h3>
+      <div class="gallery">
+      <figure><img src="screenshots/en-18-music-engines.webp" alt="YuE2、MiniMax Music3、ACE-Step、HOT-Step、audio.cpp を使った楽曲制作。 (英語の画面)" loading="lazy" width="1028" height="749" /><figcaption>YuE2、MiniMax Music3、ACE-Step、HOT-Step、audio.cpp を使った楽曲制作。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-19-engines-updates.webp" alt="インストール済みエンジン、コンポーネントのバージョン、利用可能な更新。 (英語の画面)" loading="lazy" width="1028" height="749" /><figcaption>インストール済みエンジン、コンポーネントのバージョン、利用可能な更新。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-20-songbook.webp" alt="歌詞、コード、運指図をまとめたソングブック。 (英語の画面)" loading="lazy" width="1028" height="749" /><figcaption>歌詞、コード、運指図をまとめたソングブック。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-21-take-comparison.webp" alt="A/B 再生でテイクを聴き比べ、優先テイクを選択。 (英語の画面)" loading="lazy" width="1028" height="749" /><figcaption>A/B 再生でテイクを聴き比べ、優先テイクを選択。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-22-rvc-voices.webp" alt="カタログから RVC ボイスを探してインストール。 (英語の画面)" loading="lazy" width="1440" height="900" /><figcaption>カタログから RVC ボイスを探してインストール。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-23-dj-mode.webp" alt="デッキ、クロスフェーダー、録音機能を備えた DJ モード。 (英語の画面)" loading="lazy" width="1028" height="749" /><figcaption>デッキ、クロスフェーダー、録音機能を備えた DJ モード。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-24-library-import.webp" alt="以前のスタジオライブラリから移行する項目を選択。 (英語の画面)" loading="lazy" width="1440" height="900" /><figcaption>以前のスタジオライブラリから移行する項目を選択。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-25-rvc-training.webp" alt="歌声変換に使う自分の RVC ボイスを学習。 (英語の画面)" loading="lazy" width="1440" height="900" /><figcaption>歌声変換に使う自分の RVC ボイスを学習。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      <figure><img src="screenshots/en-26-lora-training.webp" alt="LoRA を学習し、チェックポイントごとの音を試聴。 (英語の画面)" loading="lazy" width="1440" height="900" /><figcaption>LoRA を学習し、チェックポイントごとの音を試聴。<small class="gallery-language">英語の画面</small></figcaption></figure>
+      </div>
+    </div>
+    <div class="gallery-group" role="group" aria-labelledby="screenshots-earlier">
+      <h3 id="screenshots-earlier">従来のスタジオツール</h3>
+      <div class="gallery">
+      <figure><img src="screenshots/ja-03-track.webp" alt="完成したトラックと、その歌詞と歌のもとになった楽譜。そのまま再利用できます。" loading="lazy" width="1440" height="960" /><figcaption>完成したトラックと、その歌詞と歌のもとになった楽譜。そのまま再利用できます。</figcaption></figure>
+      <figure><img src="screenshots/ja-05-models.webp" alt="モデルセット：役割ごとの量子化、ディスク上のファイル、ワンクリックで切り替え。" loading="lazy" width="1440" height="960" /><figcaption>モデルセット：役割ごとの量子化、ディスク上のファイル、ワンクリックで切り替え。</figcaption></figure>
+      <figure><img src="screenshots/ja-06-lora.webp" alt="LoRA カタログ：スタイル、アーティスト、サウンド。作者を明記し、まとめてダウンロード。" loading="lazy" width="1440" height="960" /><figcaption>LoRA カタログ：スタイル、アーティスト、サウンド。作者を明記し、まとめてダウンロード。</figcaption></figure>
+      <figure><img src="screenshots/ja-07-dataset.webp" alt="61 曲のデータセット：歌詞とスタイルはスタジオが自動で見つけて書きました。" loading="lazy" width="1440" height="960" /><figcaption>61 曲のデータセット：歌詞とスタイルはスタジオが自動で見つけて書きました。</figcaption></figure>
+      <figure><img src="screenshots/ja-10-processing.webp" alt="オーディオ処理：ノイズ除去、Spectral Lifter、ボーカルの自然化、VST3 プラグイン、リファレンスへのマスタリング。" loading="lazy" width="1440" height="960" /><figcaption>オーディオ処理：ノイズ除去、Spectral Lifter、ボーカルの自然化、VST3 プラグイン、リファレンスへのマスタリング。</figcaption></figure>
+      <figure><img src="screenshots/ja-12-derived.webp" alt="ツールで作ったトラックはライブラリに残り、元の曲にリンクします。" loading="lazy" width="1440" height="960" /><figcaption>ツールで作ったトラックはライブラリに残り、元の曲にリンクします。</figcaption></figure>
+      <figure><img src="screenshots/ja-13-listen.webp" alt="再生中、スタジオの上に浮かぶカーブ付きイコライザーと MilkDrop。" loading="lazy" width="1440" height="960" /><figcaption>再生中、スタジオの上に浮かぶカーブ付きイコライザーと MilkDrop。</figcaption></figure>
+      <figure><img src="screenshots/ja-14-winamp.webp" alt="ウィンドウ全体が Winamp 2 に：イコライザー、プレイリスト、MilkDrop をスキン付きで。" loading="lazy" width="1088" height="696" /><figcaption>ウィンドウ全体が Winamp 2 に：イコライザー、プレイリスト、MilkDrop をスキン付きで。</figcaption></figure>
+      <figure><img src="screenshots/ja-16-midi-editor.webp" alt="MIDI г‚Ёгѓ‡г‚Јг‚їгѓјпјљгѓ€гѓ©гѓѓг‚ЇгЃЁйџіз¬¦гЂЃз·Ёй›†гЃ§гЃЌг‚‹г‚ігѓјгѓ‰гЃЁг‚»г‚Їг‚·гѓ§гѓігЂ‚" loading="lazy" width="1440" height="960" /><figcaption>MIDI г‚Ёгѓ‡г‚Јг‚їгѓјпјљгѓ€гѓ©гѓѓг‚ЇгЃЁйџіз¬¦гЂЃз·Ёй›†гЃ§гЃЌг‚‹г‚ігѓјгѓ‰гЃЁг‚»г‚Їг‚·гѓ§гѓігЂ‚</figcaption></figure>
       <figure><img src="screenshots/ja-17-chord-bed.webp" alt="コード下地：指定したテンポ・キー・拍子で休符の上にコードを置き、歌詞のタグごとに1セクション。選ばれた進行も表示します。" loading="lazy" width="1600" height="1000" /><figcaption>コード下地：指定したテンポ・キー・拍子で休符の上にコードを置き、歌詞のタグごとに1セクション。選ばれた進行も表示します。</figcaption></figure>
+      </div>
     </div>
   </section>
 
@@ -483,12 +505,12 @@ footer p { margin: 0 0 8px; }
       <li><b><span class="num">3</span>書く</b><span>スタイルと歌詞を書くか、サンプルを読み込みます。インストゥルメンタルはスイッチひとつ。</span></li>
       <li><b><span class="num">4</span>作成</b><span>エンジンが自動で起動し、曲は楽譜とともにライブラリに入ります。</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Windows 版をダウンロード<small data-release>v4.1.0 · 331 MB</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/YuE2-Studio/releases/latest">Windows 版をダウンロード<small data-release>v5.5.0</small></a></div>
   </section>
 
   <section id="faq">
     <h2>よくある質問</h2>
-    <details><summary>どんなグラフィックカードが必要ですか？</summary><div class="answer"><p>Windows 10/11 x64 と VRAM 6 GB 以上の GPU：NVIDIA（GTX 900 以降）は CUDA で動作。AMD と Intel の Vulkan は実験的です。モデルはスタジオ内から、あなたが決めたときにダウンロードされます。</p><p>動作するセットは YuE2-3B バックボーンと VAE。SheetSage2 は任意で、カバーにのみ必要です。</p><div class="scroll"><table>
+    <details><summary>どんなグラフィックカードが必要ですか？</summary><div class="answer"><p>Windows 10/11 x64 対応。ローカルモデルはスタジオ内でダウンロードできます。対応 GPU と必要なメモリはモデルとエンジンによって異なります。下の実測値をご覧ください。</p><p>動作するセットは YuE2-3B バックボーンと VAE。SheetSage2 は任意で、カバーにのみ必要です。</p><div class="scroll"><table>
           <thead><tr><th>あなたの GPU</th><th>セット</th><th>ダウンロード</th></tr></thead>
           <tbody>
             <tr><td>12 GB+</td><td>フルネイティブ — BF16、オリジナル重み</td><td>9.7 GB</td></tr>
@@ -539,7 +561,7 @@ Rust axum ┘        │
 
   <footer>
     <p>スタジオと yue2.cpp は MIT ライセンス。YuE2-3B と YuE2 VAE の重みは個人クリエイター許可付きの CC BY-NC 4.0 で、個人として活動する音楽家やクリエイターは作った曲を販売・収益化できます。企業は作者からライセンスが必要です。カバーに使う SheetSage2 は CC BY-NC 4.0 です。</p>
-    <p><a href="https://github.com/timoncool/YuE2-Studio/blob/main/CHANGELOG.md">変更履歴</a> · <a href="https://github.com/timoncool/YuE2-Studio/issues">問題を報告</a> · 更新日 <time datetime="2026-11-16">2026-11-16</time></p>
+    <p><a href="https://github.com/timoncool/YuE2-Studio/blob/main/CHANGELOG.md">変更履歴</a> · <a href="https://github.com/timoncool/YuE2-Studio/issues">問題を報告</a> · 更新日 <time datetime="2026-11-21">2026-11-21</time></p>
   </footer>
 </main>
 
@@ -578,7 +600,8 @@ fetch('https://api.github.com/repos/timoncool/YuE2-Studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const size = new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 }).format(installer.size / 1000000);
+    const label = release.tag_name + ' · ' + size;
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));

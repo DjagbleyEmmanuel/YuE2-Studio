@@ -1,17 +1,20 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { useKaraokeStatus } from '../services/studioQueries';
 import { TRACK_ARTIST } from '../services/studio';
 import { Song } from '../types';
-import { Play, Pause, SkipBack, SkipForward, Repeat, Shuffle, Download, Heart, MoreVertical, Volume2, VolumeX, Maximize2, Repeat1, CircleStop, ChevronDown, ChevronUp } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Repeat, Shuffle, Download, MoreVertical, Volume2, VolumeX, Maximize2, Repeat1, CircleStop, ChevronDown, ChevronUp, Mic2 } from 'lucide-react';
 import { useResponsive } from '../context/ResponsiveContext';
 import { useI18n } from '../context/I18nContext';
 import { SongDropdownMenu } from './SongDropdownMenu';
+import { SongHeart } from './SongHeart';
 import { SongCover } from './AlbumCover';
 import { PlayerExtraButtons } from './player/PlayerExtraButtons';
 import { downloadSongAudio } from '../services/songDownload';
 import { captionSummary } from '../services/examples';
 import { getCurrentLrcIndex, parseLrc } from '../services/lrc-parser';
 import { named } from '../services/accessibleName';
+import { pageZoom, UI_SCALE_EVENT } from '../services/uiScale';
+import { libraryTrackSource } from '../services/playerTempo';
 
 interface PlayerProps {
     currentSong: Song | null;
@@ -32,9 +35,83 @@ interface PlayerProps {
     repeatMode: 'none' | 'all' | 'one' | 'stop';
     onToggleRepeat: () => void;
     isLiked: boolean;
+    rating?: number;
     onToggleLike: () => void;
+    onUnlike: () => void;
+    onRate: (rating: number | null) => void;
     onPlayFirst?: () => void;
 }
+
+const RATE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+/** Unlike the browser's time-stretch playback, this control couples rate and pitch.
+ * The library transport applies the same rate with pitch preservation disabled.
+ */
+const SpeedPitchControl: React.FC<{
+    rate: number;
+    onRateChange: (rate: number) => void;
+    t: (key: import('../i18n/translations').TranslationKey) => string;
+}> = ({ rate, onRateChange, t }) => {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!open) return undefined;
+        const outside = (event: MouseEvent) => {
+            if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+        };
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setOpen(false);
+                if (ref.current?.contains(document.activeElement)) trigger.current?.focus();
+            }
+        };
+        document.addEventListener('mousedown', outside);
+        document.addEventListener('keydown', key);
+        return () => {
+            document.removeEventListener('mousedown', outside);
+            document.removeEventListener('keydown', key);
+        };
+    }, [open]);
+    const rounded = Math.round(rate * 100) / 100;
+    const semitones = 12 * Math.log2(rate);
+    return (
+        <div className="relative hidden lg:block" ref={ref}>
+            <button ref={trigger} type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog"
+                aria-label={t('speedPitchTitle')}
+                className="min-w-[44px] rounded-md px-2 py-1 font-mono text-[11px] font-bold hover:bg-zinc-200 dark:hover:bg-white/10"
+            >{rounded}x</button>
+            {open && (
+                <div role="dialog" aria-label={t('speedPitchTitle')}
+                    className="absolute bottom-full right-0 z-50 mb-2 w-[280px] rounded-xl border border-zinc-200 bg-white p-3 text-zinc-900 shadow-2xl dark:border-white/10 dark:bg-zinc-800 dark:text-white">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                        <span>{t('speedPitchTitle')}</span>
+                        <button type="button" onClick={() => onRateChange(1)} className="rounded-md px-2 py-1 text-pink-600 hover:bg-zinc-100 dark:text-pink-400 dark:hover:bg-white/10">{t('speedPitchReset')}</button>
+                    </div>
+                    <div className="mb-2 flex items-center justify-between font-mono text-sm">
+                        <strong>{Math.round(rate * 100)}%</strong>
+                        <span className="text-xs text-zinc-500 dark:text-zinc-400">{semitones >= 0 ? '+' : ''}{semitones.toFixed(1)} st</span>
+                    </div>
+                    <input type="range" min="0.25" max="2" step="0.01" value={rate}
+                        aria-label={t('speedPitchTitle')} onChange={event => onRateChange(Number(event.target.value))}
+                        className="mb-3 w-full cursor-pointer accent-pink-500" />
+                    <div className="grid grid-cols-4 gap-1.5">
+                        {RATE_PRESETS.map(preset => (
+                            <button type="button" key={preset} onClick={() => onRateChange(preset)}
+                                aria-pressed={Math.abs(rate - preset) < 0.005}
+                                className={`rounded-md px-1 py-2 text-center font-mono text-[11px] transition-colors ${Math.abs(rate - preset) < 0.005
+                                    ? 'bg-pink-600 text-white'
+                                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/20'}`}>
+                                {preset}x
+                            </button>
+                        ))}
+                    </div>
+                    <p className="mt-2 text-[11px] leading-4 text-zinc-500 dark:text-zinc-400">{t('speedPitchHint')}</p>
+                </div>
+            )}
+        </div>
+    );
+};
 
 export const Player: React.FC<PlayerProps> = ({
     currentSong,
@@ -55,19 +132,87 @@ export const Player: React.FC<PlayerProps> = ({
     repeatMode,
     onToggleRepeat,
     isLiked,
+    rating,
     onToggleLike,
+    onUnlike,
+    onRate,
     onPlayFirst,
 }) => {
     const { isMobile } = useResponsive();
     const { t } = useI18n();
     const progressBarRef = useRef<HTMLDivElement>(null);
     const fullscreenProgressRef = useRef<HTMLDivElement>(null);
+    const fullscreenContentRef = useRef<HTMLDivElement>(null);
+    const lyricsTriggerRef = useRef<HTMLButtonElement>(null);
+    const lyricsListRef = useRef<HTMLUListElement>(null);
     const [isHoveringVolume, setIsHoveringVolume] = useState(false);
     const volumeHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [showDropdown, setShowDropdown] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-    const speedMenuRef = useRef<HTMLDivElement>(null);
+    const [lyricsOpen, setLyricsOpen] = useState(false);
+    const [lyricsSeekable, setLyricsSeekable] = useState(false);
+
+    const karaokeOn = useKaraokeStatus().data?.enabled === true;
+    const lrcContent = currentSong?.lrcContent;
+    const karaokeLines = useMemo(
+        () => (karaokeOn && lrcContent ? parseLrc(lrcContent) : []),
+        [karaokeOn, lrcContent],
+    );
+    const currentLineIndex = getCurrentLrcIndex(karaokeLines, currentTime);
+    const hasLyrics = karaokeLines.length > 0;
+    const songId = currentSong?.id;
+    const songUrl = currentSong?.audioUrl;
+    const songVersion = currentSong?.activeVersion ?? 'original';
+
+    const canSeekLyrics = useCallback(() => {
+        const audio = audioRef.current;
+        const source = audio?.src;
+        if (!audio || !source || !songId || !songUrl) return false;
+        if (audio.currentSrc !== source || audio.readyState < 1
+            || Number.isNaN(audio.duration) || audio.seekable.length === 0) return false;
+
+        const expected = libraryTrackSource({ id: songId, audioUrl: songUrl, activeVersion: songVersion }, audio.ownerDocument.baseURI);
+        if (source === expected.href) return true;
+        if (expected.pathname !== `/v1/library/media/${encodeURIComponent(songId)}`) return false;
+
+        const loaded = new URL(source);
+        loaded.searchParams.delete('v');
+        expected.searchParams.delete('v');
+        return loaded.href === expected.href;
+    }, [audioRef, songId, songUrl, songVersion]);
+
+    useLayoutEffect(() => {
+        const audio = audioRef.current;
+        if (!audio) return;
+
+        const updateSeekable = () => {
+            const seekable = canSeekLyrics();
+            if (lyricsOpen && hasLyrics) setLyricsSeekable(seekable);
+        };
+        const events = ['loadstart', 'emptied', 'loadedmetadata', 'durationchange', 'progress', 'canplay', 'error'];
+        updateSeekable();
+        events.forEach(event => audio.addEventListener(event, updateSeekable));
+        return () => events.forEach(event => audio.removeEventListener(event, updateSeekable));
+    }, [audioRef, canSeekLyrics, hasLyrics, lyricsOpen]);
+
+    useLayoutEffect(() => {
+        const content = fullscreenContentRef.current;
+        const trigger = lyricsTriggerRef.current;
+        const list = lyricsListRef.current;
+        if (!content || !trigger || !list) return;
+
+        const fitLyrics = () => {
+            const spaceAbove = (trigger.getBoundingClientRect().top - content.getBoundingClientRect().top) / pageZoom();
+            list.style.maxHeight = `clamp(0px, calc(${spaceAbove}px - 0.5rem), 35vh)`;
+        };
+        fitLyrics();
+        window.addEventListener('resize', fitLyrics);
+        window.addEventListener(UI_SCALE_EVENT, fitLyrics);
+        return () => {
+            window.removeEventListener('resize', fitLyrics);
+            window.removeEventListener(UI_SCALE_EVENT, fitLyrics);
+        };
+    }, [hasLyrics, isFullscreen, isMobile, lyricsOpen]);
 
     // Close fullscreen on Escape key
     useEffect(() => {
@@ -80,17 +225,6 @@ export const Player: React.FC<PlayerProps> = ({
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isFullscreen]);
-
-    // Close speed menu when clicking outside
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (speedMenuRef.current && !speedMenuRef.current.contains(event.target as Node)) {
-                setShowSpeedMenu(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
 
     // Hide player when no song selected
     if (!currentSong) {
@@ -115,21 +249,83 @@ export const Player: React.FC<PlayerProps> = ({
 
     const progressPercent = duration ? (currentTime / duration) * 100 : 0;
 
-    // The karaoke switch governs the whole feature: with it off, a track that
-    // already carries timings simply does not show them.
-    const karaokeOn = useKaraokeStatus().data?.enabled === true;
-
-    // Karaoke: the line being sung right now, when this track has timings.
-    // Parsing is per track, not per tick.
-    const karaokeLines = useMemo(
-        () => (karaokeOn && currentSong?.lrcContent ? parseLrc(currentSong.lrcContent) : []),
-        [karaokeOn, currentSong?.lrcContent],
+    const seekToLyric = (time: number) => {
+        // Recheck the media at activation so App never queues an unscoped lyric seek during a track change.
+        if (canSeekLyrics()) onSeek(time);
+    };
+    const lyricsLabel = t('lyricsSection');
+    const currentLyric = karaokeLines[currentLineIndex]?.text;
+    const lyricsControl = hasLyrics && (
+        <div className="relative" onKeyDown={(event) => {
+            if (event.code === 'Space' || event.key === ' ') event.stopPropagation();
+            if (event.key === 'Escape' && lyricsOpen) {
+                event.stopPropagation();
+                setLyricsOpen(false);
+                lyricsTriggerRef.current?.focus();
+            }
+        }}>
+            <button
+                ref={lyricsTriggerRef}
+                type="button"
+                aria-label={currentLyric ? `${currentLyric} — ${lyricsLabel}` : lyricsLabel}
+                aria-expanded={lyricsOpen}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    setLyricsOpen(!lyricsOpen);
+                }}
+                className="flex max-w-full items-center gap-1 rounded-sm text-left text-xs font-medium text-zinc-800 hover:text-pink-600 dark:text-zinc-100 dark:hover:text-pink-400"
+            >
+                <Mic2 size={13} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{currentLyric || lyricsLabel}</span>
+            </button>
+            {lyricsOpen && (
+                <ul
+                    ref={lyricsListRef}
+                    aria-label={lyricsLabel}
+                    className="absolute bottom-full left-0 z-10 mb-2 max-h-[35vh] w-72 max-w-[calc(100vw-6rem)] overflow-y-auto rounded-lg border border-zinc-200 bg-white p-1 text-left text-sm text-zinc-800 shadow-xl dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-100"
+                    onClick={(event) => event.stopPropagation()}
+                >
+                    {karaokeLines.map((line, index) => {
+                        const isCurrent = index === currentLineIndex;
+                        return (
+                            <li key={index} className={`relative rounded-md ${isCurrent ? 'bg-pink-500/10 font-semibold' : ''}`}>
+                                <button
+                                    type="button"
+                                    aria-label={line.words ? line.text : undefined}
+                                    aria-current={isCurrent ? 'true' : undefined}
+                                    aria-disabled={isCurrent || !lyricsSeekable || undefined}
+                                    onClick={() => {
+                                        if (!isCurrent) seekToLyric(line.time);
+                                    }}
+                                    className={`w-full rounded-md px-3 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-500 ${line.words ? 'absolute inset-0' : ''} ${!isCurrent && lyricsSeekable ? 'cursor-pointer hover:bg-zinc-500/10' : ''}`}
+                                >
+                                    {!line.words && line.text}
+                                </button>
+                                {line.words && (
+                                    // Word buttons sit over the row button without nesting interactive elements.
+                                    <span className="pointer-events-none relative block px-3 py-1.5">
+                                        {line.words.map((word, wordIndex) => (
+                                            <React.Fragment key={wordIndex}>
+                                                {wordIndex > 0 && ' '}
+                                                <button
+                                                    type="button"
+                                                    aria-disabled={!lyricsSeekable || undefined}
+                                                    onClick={() => seekToLyric(word.time)}
+                                                    className={`pointer-events-auto rounded-sm focus-visible:outline-pink-500 ${lyricsSeekable ? 'cursor-pointer hover:underline' : ''}`}
+                                                >
+                                                    {word.text}
+                                                </button>
+                                            </React.Fragment>
+                                        ))}
+                                    </span>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </div>
     );
-    const karaokeLine = useMemo(() => {
-        if (karaokeLines.length === 0) return '';
-        const index = getCurrentLrcIndex(karaokeLines, currentTime);
-        return index >= 0 ? karaokeLines[index].text : '';
-    }, [karaokeLines, currentTime]);
 
     const handleDownload = async () => {
         if (!currentSong) return;
@@ -179,14 +375,17 @@ export const Player: React.FC<PlayerProps> = ({
                                 <p className="text-sm text-zinc-500 dark:text-white/60 truncate mt-1">
                                     {currentSong.creator || TRACK_ARTIST}
                                 </p>
+                                {lyricsControl}
                             </div>
-                            <button
-                                onClick={onToggleLike}
-                                {...named(t('like'))} aria-pressed={isLiked}
+                            <SongHeart
+                                liked={isLiked}
+                                rating={rating}
+                                onLike={onToggleLike}
+                                onUnlike={onUnlike}
+                                onRate={onRate}
+                                iconSize={24}
                                 className={`p-2 tap-highlight-none ${isLiked ? 'text-pink-600 dark:text-pink-500' : 'text-zinc-400 dark:text-white/50'}`}
-                            >
-                                <Heart size={24} fill={isLiked ? "currentColor" : "none"} />
-                            </button>
+                            />
                         </div>
                     </div>
 
@@ -299,8 +498,8 @@ export const Player: React.FC<PlayerProps> = ({
                                 song={currentSong}
                                 isOpen={showDropdown}
                                 onClose={() => setShowDropdown(false)}
-                                position="center"
-                                direction="up"
+                                liked={isLiked}
+                                rating={rating}
                             />
                         </div>
                     )}
@@ -335,25 +534,29 @@ export const Player: React.FC<PlayerProps> = ({
                                 <ChevronUp size={20} className="text-white" />
                             </div>
                         </div>
-                        <div className="overflow-hidden flex-1 min-w-0">
+                        <div className="flex-1 min-w-0">
                             <h4 className="text-sm font-semibold text-zinc-900 dark:text-white truncate">
                                 {currentSong.title}
                             </h4>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                                {currentSong.creator || TRACK_ARTIST}
-                            </p>
+                            {lyricsControl || (
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                                    {currentSong.creator || TRACK_ARTIST}
+                                </p>
+                            )}
                         </div>
                     </div>
 
                     {/* Mobile Controls - compact */}
                     <div className="flex items-center gap-1 shrink-0">
-                        <button
-                            onClick={onToggleLike}
-                            {...named(t('like'))} aria-pressed={isLiked}
+                        <SongHeart
+                            liked={isLiked}
+                            rating={rating}
+                            onLike={onToggleLike}
+                            onUnlike={onUnlike}
+                            onRate={onRate}
+                            iconSize={20}
                             className={`p-2 tap-highlight-none ${isLiked ? 'text-pink-600 dark:text-pink-500' : 'text-zinc-400'}`}
-                        >
-                            <Heart size={20} fill={isLiked ? "currentColor" : "none"} />
-                        </button>
+                        />
                         <button
                             onClick={onPrevious}
                             {...named(t('previous'))}
@@ -402,7 +605,7 @@ export const Player: React.FC<PlayerProps> = ({
                 </div>
 
                 {/* Main content area */}
-                <div className="flex-1 flex items-center justify-center px-8 py-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                <div ref={fullscreenContentRef} className="flex-1 flex items-center justify-center px-8 py-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
                     <div className="flex flex-col lg:flex-row items-center gap-8 lg:gap-16 max-w-5xl w-full">
                         {/* Album Art */}
                         <div className="w-full max-w-[320px] lg:max-w-[400px] aspect-square rounded-lg overflow-hidden shadow-2xl shrink-0">
@@ -424,6 +627,7 @@ export const Player: React.FC<PlayerProps> = ({
                                 <p className="text-base lg:text-lg text-zinc-500 dark:text-white/60 truncate mt-2">
                                     {currentSong.creator || TRACK_ARTIST}
                                 </p>
+                                {lyricsControl}
                             </div>
 
                             {/* Progress Bar */}
@@ -486,33 +690,8 @@ export const Player: React.FC<PlayerProps> = ({
                                 </button>
                             </div>
 
-                            {/* Playback Speed Dropdown */}
-                            <div className="relative group hidden lg:block" ref={speedMenuRef}>
-                                <button
-                                    className="px-2 py-1 text-[11px] font-mono font-bold hover:bg-zinc-200 dark:hover:bg-white/10 rounded-sm transition-colors min-w-[42px] text-center"
-                                    onClick={() => setShowSpeedMenu(!showSpeedMenu)}
-                                >
-                                    {playbackRate}x
-                                </button>
-                                {showSpeedMenu && (
-                                    <div className="absolute bottom-full right-0 mb-2 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-zinc-200 dark:border-white/10 py-1 min-w-[80px] z-50">
-                                        {[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map((rate) => (
-                                            <button
-                                                key={rate}
-                                                onClick={() => {
-                                                    onPlaybackRateChange(rate);
-                                                    setShowSpeedMenu(false);
-                                                }}
-                                                className={`w-full px-3 py-1.5 text-left text-xs font-mono hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors ${
-                                                    playbackRate === rate ? 'text-pink-600 dark:text-pink-500 font-bold' : 'text-zinc-700 dark:text-zinc-300'
-                                                }`}
-                                            >
-                                                {rate === 1.0 ? t('normalSpeed') : `${rate}x`}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                            {/* Speed and pitch: the slider and presets share one playback rate. */}
+                            <SpeedPitchControl rate={playbackRate} onRateChange={onPlaybackRateChange} t={t} />
 
                             {/* Volume Control */}
                             <div className="flex items-center gap-4 w-full max-w-xs">
@@ -548,13 +727,15 @@ export const Player: React.FC<PlayerProps> = ({
 
                             {/* Extra Actions */}
                             <div className="flex items-center justify-center gap-4 text-zinc-400 dark:text-white/50">
-                                <button
-                                    onClick={onToggleLike}
-                                    {...named(t('like'))} aria-pressed={isLiked}
+                                <SongHeart
+                                    liked={isLiked}
+                                    rating={rating}
+                                    onLike={onToggleLike}
+                                    onUnlike={onUnlike}
+                                    onRate={onRate}
+                                    iconSize={22}
                                     className={`p-3 rounded-full hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors ${isLiked ? 'text-pink-600 dark:text-pink-500' : ''}`}
-                                >
-                                    <Heart size={22} fill={isLiked ? "currentColor" : "none"} />
-                                </button>
+                                />
                                 <button
                                     onClick={handleDownload}
                                     className="p-3 rounded-full hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors"
@@ -575,8 +756,8 @@ export const Player: React.FC<PlayerProps> = ({
                                             song={currentSong}
                                             isOpen={showDropdown}
                                             onClose={() => setShowDropdown(false)}
-                                            position="center"
-                                            direction="up"
+                                            liked={isLiked}
+                                            rating={rating}
                                         />
                                     )}
                                 </div>
@@ -616,21 +797,25 @@ export const Player: React.FC<PlayerProps> = ({
                     <div className="w-10 h-10 lg:w-12 lg:h-12 rounded-sm bg-zinc-200 dark:bg-zinc-800 overflow-hidden shadow-xs shrink-0">
                         <SongCover song={currentSong} size="full" className="w-full h-full" />
                     </div>
-                    <div className="overflow-hidden min-w-0">
+                    <div className="min-w-0">
                         <h4 className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">
                             {currentSong.title}
                         </h4>
-                        <p className={`text-[10px] sm:text-xs truncate ${karaokeLine ? 'font-medium text-zinc-800 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'}`}>
-                            {karaokeLine || captionSummary(currentSong.style || '')}
-                        </p>
+                        {lyricsControl || (
+                            <p className="text-[10px] sm:text-xs truncate text-zinc-500 dark:text-zinc-400">
+                                {captionSummary(currentSong.style || '')}
+                            </p>
+                        )}
                     </div>
-                    <button
-                        onClick={onToggleLike}
-                        {...named(t('like'))} aria-pressed={isLiked}
-                        className={`ml-1 sm:ml-2 transition-colors shrink-0 hidden sm:block ${isLiked ? 'text-pink-600 dark:text-pink-500' : 'text-zinc-400 hover:text-zinc-900 dark:hover:text-white'}`}
-                    >
-                        <Heart size={18} fill={isLiked ? "currentColor" : "none"} />
-                    </button>
+                    <SongHeart
+                        liked={isLiked}
+                        rating={rating}
+                        onLike={onToggleLike}
+                        onUnlike={onUnlike}
+                        onRate={onRate}
+                        iconSize={18}
+                        className={`ml-1 sm:ml-2 transition-colors shrink-0 hidden sm:inline-flex ${isLiked ? 'text-pink-600 dark:text-pink-500' : 'text-zinc-400 hover:text-zinc-900 dark:hover:text-white'}`}
+                    />
                 </div>
 
                 {/* Controls */}
@@ -681,33 +866,8 @@ export const Player: React.FC<PlayerProps> = ({
                         {formatTime(currentTime)} / {formatTime(duration || 0)}
                     </span>
 
-                    {/* Playback Speed */}
-                    <div className="relative group hidden lg:block" ref={speedMenuRef}>
-                        <button
-                            className="px-2 py-1 text-[11px] font-mono font-bold hover:bg-zinc-200 dark:hover:bg-white/10 rounded-sm transition-colors min-w-[42px] text-center"
-                            onClick={() => setShowSpeedMenu(!showSpeedMenu)}
-                        >
-                            {playbackRate}x
-                        </button>
-                        {showSpeedMenu && (
-                            <div className="absolute bottom-full right-0 mb-2 bg-white dark:bg-zinc-800 rounded-lg shadow-xl border border-zinc-200 dark:border-white/10 py-1 min-w-[80px] z-50">
-                                {[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map((rate) => (
-                                    <button
-                                        key={rate}
-                                        onClick={() => {
-                                            onPlaybackRateChange(rate);
-                                            setShowSpeedMenu(false);
-                                        }}
-                                        className={`w-full px-3 py-1.5 text-left text-xs font-mono hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors ${
-                                            playbackRate === rate ? 'text-pink-600 dark:text-pink-500 font-bold' : 'text-zinc-700 dark:text-zinc-300'
-                                        }`}
-                                    >
-                                        {rate === 1.0 ? t('normalSpeed') : `${rate}x`}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                    {/* Speed and pitch, like a compact DJ rate control. */}
+                    <SpeedPitchControl rate={playbackRate} onRateChange={onPlaybackRateChange} t={t} />
 
                     {/* Volume Control with Vertical Slider */}
                     <div
@@ -782,8 +942,8 @@ export const Player: React.FC<PlayerProps> = ({
                             song={currentSong}
                             isOpen={showDropdown}
                             onClose={() => setShowDropdown(false)}
-                            position="right"
-                            direction="up"
+                            liked={isLiked}
+                            rating={rating}
                         />
                     </div>
                 </div>

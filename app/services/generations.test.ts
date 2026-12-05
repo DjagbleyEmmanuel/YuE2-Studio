@@ -1,6 +1,272 @@
-import { describe, expect, it } from 'vitest';
-import type { Song } from '../types';
-import { keepingDeleted, rowsFor, rowTaken, stillWaiting } from './generations';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../context/I18nContext';
+import type { Song, YueJob, YueRequest } from '../types';
+import { useGenerations, followsLocalProgress, keepingDeleted, rowsFor, rowTaken, stillWaiting } from './generations';
+import { librarySongsNow, queryClient } from './studioQueries';
+
+it.each([
+  { name: 'a single track handed over early', language: 'ru', count: 1, earlyCounts: [1], notices: ['Трек готов'] },
+  { name: 'a single track handed over at completion', language: 'ru', count: 1, earlyCounts: [], notices: ['Трек готов'] },
+  { name: 'two tracks handed over across polls', language: 'ru', count: 2, earlyCounts: [1], notices: ['Трек готов', '2 трека готовы'] },
+  { name: 'three tracks handed over across polls', language: 'ru', count: 3, earlyCounts: [1, 2], notices: ['Трек готов', '3 трека готовы'] },
+  { name: 'five tracks handed over across polls', language: 'ru', count: 5, earlyCounts: [1, 2, 3], notices: ['Трек готов', '5 треков готовы'] },
+  { name: 'twenty-one tracks handed over at completion', language: 'ru', count: 21, earlyCounts: [], notices: ['21 трек готов'] },
+  { name: 'three tracks in English', language: 'en', count: 3, earlyCounts: [1], notices: ['Track ready', '3 tracks ready'] },
+  { name: 'three tracks in Portuguese', language: 'pt', count: 3, earlyCounts: [1], notices: ['Faixa pronta', '3 faixas prontas'] },
+  { name: 'three tracks in Chinese', language: 'zh', count: 3, earlyCounts: [1], notices: ['曲目已完成', '3 首曲目已完成'] },
+  { name: 'three tracks in Japanese', language: 'ja', count: 3, earlyCounts: [1], notices: ['トラック完成', '3 トラック完成'] },
+  { name: 'three tracks in Korean', language: 'ko', count: 3, earlyCounts: [1], notices: ['트랙 완료', '3개 트랙 완료'] },
+  { name: 'three tracks of the local engine', language: 'en', count: 3, earlyCounts: [1], notices: ['Track ready', '3 tracks ready'], engine: 'yue2-cpp' },
+  { name: 'a single track of the local engine handed over early', language: 'en', count: 1, earlyCounts: [1], notices: ['Track ready'], engine: 'yue2-cpp' },
+] satisfies { name: string; language: string; count: number; earlyCounts: number[]; notices: string[]; engine?: string }[])('announces readiness for $name', async ({ language, count, earlyCounts, notices, ...rest }) => {
+  const engine = 'engine' in rest ? rest.engine : 'openrouter';
+  vi.stubGlobal('EventSource', class { onmessage = null; close() {} });
+  const root = createRoot(document.createElement('div'));
+  const notify = vi.fn();
+  const onFinished = vi.fn();
+  const job: YueJob = {
+    id: 'ready-job', engine_id: engine, submitted_at: 1, status: 'running', phase: 'running',
+    message: '', style: '', lyrics: '', duration_seconds: 12, generation_settings: { lm_batch_size: count },
+  };
+  const tracks = Array.from({ length: count }, (_, index) => {
+    const id = `track-${index + 1}`;
+    return {
+      id, audio_url: '', song: {
+        id, title: id, caption: '', lyrics: '', created_at: '2026-01-01T00:00:00Z', metadata: { job_id: job.id }, engine_id: 'yue2',
+      },
+    };
+  });
+  let listed = [job];
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path === '/v1/music/jobs') return Response.json(listed);
+    if (path === `/v1/music/jobs/${job.id}`) return Response.json({ ...job, status: 'completed', songs: tracks });
+    return Response.json([]);
+  });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const previousLanguage = localStorage.getItem('language');
+  localStorage.setItem('language', language);
+
+  function Editor() {
+    useGenerations({ enabled: true, notify, onFinished });
+    return null;
+  }
+
+  const refetchJobs = () => act(async () => {
+    await queryClient.refetchQueries({ queryKey: ['music', 'jobs'], exact: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client: queryClient },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    await refetchJobs();
+    expect(notify).not.toHaveBeenCalled();
+
+    for (const earlyCount of earlyCounts) {
+      const made = tracks.slice(0, earlyCount);
+      listed = [{ ...job, songs: made }];
+      await refetchJobs();
+      expect(librarySongsNow()?.map(song => song.id)).toEqual(made.map(track => track.id).reverse());
+      expect(notify.mock.calls).toEqual([[notices[0], 'success']]);
+      expect(onFinished).not.toHaveBeenCalled();
+    }
+
+    listed = [];
+    await refetchJobs();
+    await refetchJobs();
+    expect(onFinished).toHaveBeenCalledOnce();
+    expect(notify.mock.calls).toEqual(notices.map(message => [message, 'success']));
+  } finally {
+    act(() => root.unmount());
+    queryClient.clear();
+    if (previousLanguage === null) localStorage.removeItem('language');
+    else localStorage.setItem('language', previousLanguage);
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['failed', 'cancelled'] as const)('announces an early track again when a job that ended as %s comes back', async ended => {
+  vi.stubGlobal('EventSource', class { onmessage = null; close() {} });
+  const root = createRoot(document.createElement('div'));
+  const notify = vi.fn();
+  const job: YueJob = {
+    id: 'ended-job', engine_id: 'openrouter', submitted_at: 1, status: 'running', phase: 'running',
+    message: '', style: '', lyrics: '', duration_seconds: 12, generation_settings: {},
+  };
+  const track = (id: string) => ({
+    id, audio_url: '', song: { id, title: id, caption: '', lyrics: '', created_at: '2026-01-01T00:00:00Z', metadata: { job_id: job.id }, engine_id: 'yue2' },
+  });
+  let listed: YueJob[] = [{ ...job, songs: [track('first')] }];
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path === '/v1/music/jobs') return Response.json(listed);
+    if (path === `/v1/music/jobs/${job.id}`) return Response.json({ ...job, status: ended });
+    return Response.json([]);
+  });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const previousLanguage = localStorage.getItem('language');
+  localStorage.setItem('language', 'en');
+  function Editor() {
+    useGenerations({ enabled: true, notify, onFinished: () => {} });
+    return null;
+  }
+  const refetchJobs = () => act(async () => {
+    await queryClient.refetchQueries({ queryKey: ['music', 'jobs'], exact: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client: queryClient },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    await refetchJobs();
+    expect(notify.mock.calls).toEqual([['Track ready', 'success']]);
+
+    listed = [];
+    await refetchJobs();
+    await refetchJobs();
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    listed = [{ ...job, songs: [track('second')] }];
+    await refetchJobs();
+    expect(notify.mock.calls.filter(call => call[0] === 'Track ready')).toHaveLength(2);
+  } finally {
+    act(() => root.unmount());
+    queryClient.clear();
+    if (previousLanguage === null) localStorage.removeItem('language');
+    else localStorage.setItem('language', previousLanguage);
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  { accepted: true, engine: 'openrouter', source: { kind: 'openrouter', model: 'test/music' } },
+  { accepted: false, engine: 'openrouter', source: { kind: 'openrouter', model: 'test/music' } },
+  { accepted: true, engine: 'audio.cpp', source: { kind: 'audio_cpp', model: 'minimax_music3' } },
+] satisfies { accepted: boolean; engine: string; source: YueRequest['music_source'] }[])(
+  'labels a $engine card before acknowledgement and cancels when the job ID arrives', async ({ accepted, engine, source }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement('div'));
+  const notify = vi.fn();
+  let release!: (response: Response) => void;
+  const submitted = new Promise<Response>(resolve => { release = resolve; });
+  const job = { id: 'fixture-job', engine_id: engine, submitted_at: 1, status: 'running', generation_settings: {} };
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/v1/music/jobs' && init?.method === 'POST') return submitted;
+    if (path === '/v1/music/jobs/fixture-job' && init?.method === 'POST') {
+      return accepted ? Response.json({ ...job, status: 'cancelled' }) : new Response(null, { status: 503 });
+    }
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let studio!: ReturnType<typeof useGenerations>;
+  function Editor() {
+    studio = useGenerations({ enabled: false, notify, onFinished: () => {} });
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    let generation!: Promise<void>;
+    act(() => { generation = studio.generate({ style: 'piano', lyrics: 'verse', music_source: source }); });
+    expect(studio.songs[0]).toMatchObject({ ditModel: engine, isGenerating: true, stage: 'stageGeneratingTrack' });
+    await act(async () => studio.cancelAll());
+    expect(studio.isGenerating).toBe(true);
+    await act(async () => { release(Response.json(job)); await generation; });
+    expect(fetcher).toHaveBeenCalledWith('/v1/music/jobs/fixture-job', { method: 'POST' });
+    expect(studio.isGenerating).toBe(!accepted);
+    if (!accepted) expect(notify).toHaveBeenCalledWith(expect.stringContaining('503'), 'error');
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows the stages of the polled audio.cpp job on the same card', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement('div'));
+  const job: YueJob = {
+    id: 'audio-cpp-test', engine_id: 'audio.cpp', submitted_at: 1,
+    status: 'running', phase: 'preparing', message: 'HeartMuLa through audio.cpp.',
+    style: 'piano', lyrics: '', duration_seconds: 12, generation_settings: {},
+  };
+  vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/v1/music/jobs' ? [job] : []));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let studio!: ReturnType<typeof useGenerations>;
+  function Editor() {
+    studio = useGenerations({ enabled: true, notify: vi.fn(), onFinished: () => {} });
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(studio.songs[0]).toMatchObject({
+      id: 'restored_audio-cpp-test', isGenerating: true, stage: 'stageStartingTrack',
+    });
+    for (const [phase, stage] of [['synthesizing', 'stageGeneratingTrack'], ['encoding', 'stageEncodingTrack']]) {
+      job.phase = phase;
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ['music', 'jobs'], exact: true });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(studio.songs[0]).toMatchObject({ id: 'restored_audio-cpp-test', isGenerating: true, stage });
+      expect(studio.songs[0].progress).toBeUndefined();
+    }
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('names the stages of a native ACE-Step job in the window language, not the service text', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement('div'));
+  const job: YueJob = {
+    id: 'ace-test', engine_id: 'acestep-cpp', submitted_at: 1,
+    status: 'running', phase: 'preparing', message: '',
+    style: 'folk', lyrics: '', duration_seconds: 12, generation_settings: {},
+  };
+  vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/v1/music/jobs' ? [job] : []));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let studio!: ReturnType<typeof useGenerations>;
+  function Editor() {
+    studio = useGenerations({ enabled: true, notify: vi.fn(), onFinished: () => {} });
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(studio.songs[0]).toMatchObject({ stage: 'stagePlanningTrack', stageDetail: undefined });
+    job.phase = 'synthesizing';
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['music', 'jobs'], exact: true });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(studio.songs[0]).toMatchObject({ stage: 'stageRenderingTrack', stageDetail: undefined });
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps cloud, audio.cpp and finished cards out of native progress updates', () => {
+  const running = { jobId: 'job', isGenerating: true };
+  expect(followsLocalProgress(song('native', { ...running, ditModel: 'yue2-cpp' }))).toBe(true);
+  for (const engine of ['hotstep', 'acestep-cpp', 'minimaxmusic-cpp', 'signed-custom']) {
+    expect(followsLocalProgress(song(engine, { ...running, ditModel: engine }))).toBe(false);
+  }
+  expect(followsLocalProgress(song('signed', { ...running, ditModel: 'yue2-cpp', jobId: 'signed-fixture' }))).toBe(false);
+  expect(followsLocalProgress(song('unknown', running))).toBe(false);
+  expect(followsLocalProgress(song('cloud', { ...running, ditModel: 'openrouter' }))).toBe(false);
+  expect(followsLocalProgress(song('music3', { ...running, ditModel: 'audio.cpp' }))).toBe(false);
+  expect(followsLocalProgress(song('done', { ...running, isGenerating: false }))).toBe(false);
+});
 
 const song = (id: string, fields: Partial<Song> = {}): Song => ({
   id,
@@ -64,4 +330,89 @@ describe('the rows of a job of several tracks', () => {
     // a job whose songs are all deleted is still remembered
     expect(afterDelete.get('old')?.map(entry => entry.id)).toEqual(['x']);
   });
+});
+
+it('updates two jobs independently and keeps an in-flight stop out of the YuE2 log', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement('div'));
+  const native: YueJob = {
+    id: 'yue2-job', engine_id: 'yue2-cpp', submitted_at: 2, status: 'running', phase: 'running',
+    message: '', style: '', lyrics: '', duration_seconds: 4, generation_settings: {},
+  };
+  const other: YueJob = {
+    ...native, id: 'hotstep-job', engine_id: 'hotstep', submitted_at: 1, status: 'queued',
+    phase: 'queued', message: 'Waiting for HOT-Step',
+  };
+  const song = { id: '01', title: 'Finished track', caption: '', lyrics: '',
+    engine_id: 'yue2-cpp', created_at: '2026-01-01T00:00:00Z' };
+  const tracks = [song, { ...song, id: '02' }].map(item => ({ id: item.id, audio_url: '', song: item }));
+  let listed = [other, native];
+  const onFinished = vi.fn();
+  let stop: YueJob = { ...other, status: 'running', message: 'Stopping HOT-Step' };
+  const sources: ProgressSource[] = [];
+  class ProgressSource {
+    onmessage?: (event: { data: string }) => void;
+    constructor() { sources.push(this); }
+    close() {}
+  }
+  vi.stubGlobal('EventSource', ProgressSource);
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/v1/music/jobs') return Response.json(listed);
+    if (path === '/v1/music/jobs/hotstep-job' && init?.method === 'POST') {
+      listed = stop.status === 'cancelled' ? [native] : [stop, native];
+      return Response.json(stop);
+    }
+    if (path === '/v1/music/jobs/yue2-job') {
+      return Response.json({ ...native, status: 'completed', songs: tracks });
+    }
+    return Response.json([]);
+  }));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let studio!: ReturnType<typeof useGenerations>;
+  function Editor() {
+    studio = useGenerations({ enabled: true, notify: () => {}, onFinished });
+    return null;
+  }
+  const row = (id: string) => studio.songs.find(entry => entry.jobId === id);
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client },
+      createElement(I18nProvider, { children: createElement(Editor) }))));
+    await act(async () => { await client.refetchQueries({ queryKey: ['music', 'jobs'] }); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(row(other.id)).toMatchObject({ stage: 'stageWaitingInQueue' });
+    expect(row(other.id)?.stageDetail).toBeUndefined();
+    expect(sources).toHaveLength(1);
+    act(() => sources[0].onmessage?.({ data: JSON.stringify({ stage: 'semantic', fraction: .4, detail: '4/10' }) }));
+    expect(row(native.id)).toMatchObject({ progress: .4, stageDetail: '4/10' });
+    expect(row(other.id)).toMatchObject({ stage: 'stageWaitingInQueue' });
+    expect(row(other.id)?.progress).toBeUndefined();
+
+    listed = [{ ...other, status: 'running', message: 'HOT-Step is rendering' }, native];
+    await act(async () => { await client.refetchQueries({ queryKey: ['music', 'jobs'] }); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(row(other.id)).toMatchObject({ stage: 'stageGeneratingTrack' });
+    expect(row(other.id)?.stageDetail).toBeUndefined();
+
+    await act(async () => studio.cancel(other.id));
+    expect(row(other.id)).toMatchObject({ isGenerating: true, stage: 'stageStopping' });
+    stop = { ...stop, status: 'cancelled' };
+    await act(async () => studio.cancel(other.id));
+    expect(row(other.id)).toMatchObject({ isGenerating: false, stage: 'cancelled', stageDetail: undefined });
+    act(() => sources[0].onmessage?.({ data: JSON.stringify({ stage: 'semantic', fraction: .5, detail: '5/10' }) }));
+    expect(row(native.id)).toMatchObject({ isGenerating: true, progress: .5 });
+    expect(row(other.id)).toMatchObject({ stage: 'cancelled', progress: undefined });
+    listed = [{ ...native, songs: tracks.slice(0, 1) }];
+    await act(async () => { await client.refetchQueries({ queryKey: ['music', 'jobs'] }); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(onFinished).not.toHaveBeenCalled();
+
+    listed = [];
+    await act(async () => { await client.refetchQueries({ queryKey: ['music', 'jobs'] }); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.arrayContaining([
+      expect.objectContaining({ id: '01' }), expect.objectContaining({ id: '02' }),
+    ]));
+    await act(async () => { await client.refetchQueries({ queryKey: ['music', 'jobs'] }); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(onFinished).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
 });

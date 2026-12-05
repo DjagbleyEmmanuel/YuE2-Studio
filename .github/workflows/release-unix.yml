@@ -28,12 +28,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0 # the news page's changelog is read from the history
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 22
+          package-manager-cache: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -44,31 +45,30 @@ jobs:
         run: brew list ninja >/dev/null 2>&1 || brew install ninja
       - name: Build
         run: bash scripts/build-release-macos.sh
-      - name: Engine starts
-        run: |
-          set -e
-          engine=desktop/src-tauri/resources/yue2-cpp/yue-server
-          "$engine" --help 2>&1 | head -n 5
-          midi=desktop/src-tauri/resources/music-midi/music-midi
-          "$midi" --help 2>&1 | head -n 5 || true
-          caption=desktop/src-tauri/resources/music-midi/music-caption
-          "$caption" --help 2>&1 | head -n 5 || true
       - name: Collect
         id: collect
         run: |
           set -e
           mkdir -p out
-          dmg="$(find desktop/src-tauri/target/release/bundle/dmg -name '*.dmg' | head -n 1)"
           version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
-          cp "$dmg" "out/YuE2-Studio-${version}-macos-arm64.dmg"
-          ls -la out
+          product="$(node -p "require('./desktop/src-tauri/tauri.conf.json').productName")"
+          dmg="$(node scripts/release-target-dir.mjs)/bundle/dmg/${product}_${version}_aarch64.dmg"
+          artifact="out/YuE2-Studio-${version}-macos-arm64.dmg"
+          cp "$dmg" "$artifact"
+          printf 'dmg=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
+      - name: Verify packaged app from the mounted DMG
+        env:
+          DMG: ${{ steps.collect.outputs.dmg }}
+        run: python3 scripts/check-macos-dmg.py "$DMG"
       - uses: actions/upload-artifact@v4
         with:
           name: yue2-studio-macos-arm64
-          path: out/*
+          path: ${{ steps.collect.outputs.dmg }}
       - name: Attach to the release
         if: ${{ inputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" out/* --clobber
+          RELEASE_TAG: ${{ inputs.tag }}
+          DMG: ${{ steps.collect.outputs.dmg }}
+        run: gh release upload "$RELEASE_TAG" "$DMG" --clobber
 

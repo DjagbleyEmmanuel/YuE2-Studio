@@ -2,20 +2,23 @@
 // docs/sitemap.xml. Every page is plain HTML in its own language, with the app and its
 // questions described for search engines and AI answers (schema.org JSON-LD), so readers
 // without JavaScript, crawlers and assistants all see the same page.
-import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ORDER, SAMPLES, SETS, STRINGS } from '../docs/site/strings.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { HU_SITE, ORDER, SAMPLES, SETS, STRINGS } from '../docs/site/strings.mjs';
 import { STUDIO } from '../docs/site/studio.mjs';
+import { GALLERY as GALLERY_BY_LANGUAGE, GALLERY_NAMES } from '../docs/site/gallery.mjs';
 // the studio's version, from the one place it is written
 const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
 
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const css = readFileSync(join(docs, 'site', 'page.css'), 'utf8');
 const { name: NAME, repo: REPO, site: SITE } = STUDIO;
-// The donation page is the same on every studio site; this site only frames it.
-const DONATE = Object.fromEntries(['donate.css', 'donate-lang.html', 'donate-body.html']
-  .map((name) => [name, readFileSync(join(docs, 'site', name), 'utf8').trimEnd()]));
+// The donation page is one for every studio site and lives in studio-hub/site/donate; this site only frames it.
+const DONATE_MODULE = join(process.env.STUDIO_HUB_DIR || join(docs, '..', '..', 'studio-hub'), 'site', 'donate', 'donate.mjs');
+if (!existsSync(DONATE_MODULE)) throw new Error(`[ERROR] ${DONATE_MODULE} not found: set STUDIO_HUB_DIR to the studio-hub checkout`);
+const { donatePage: sharedDonatePage, syncDonateImages } = await import(pathToFileURL(DONATE_MODULE).href);
+const GALLERY = { ...GALLERY_BY_LANGUAGE, hu: HU_SITE.gallery };
 
 // The studio family as tabs over the page: the same language on each site, English where a site lacks it.
 const FAMILY_LANGUAGES = ['en', 'ru', 'zh', 'ja', 'ko'];
@@ -27,6 +30,17 @@ const FAMILY = [
 
 // The questions every studio answers the same way; the answers come from the studio's own strings.
 const WORDS = {
+  hu: {
+    starCta: 'Csillag adása a GitHubon', download: 'Letöltés', moreSamples: 'További példák',
+    faqTitle: 'Gyakori kérdések', qGpu: 'Milyen videokártyára van szükségem?', qFree: 'Ingyenes?',
+    aFree: 'Igen. A stúdió ingyenes és nyílt forráskódú, a modellek ingyen letölthetők a stúdióból.',
+    qOffline: 'Működik internet nélkül? Elküldi valahová a zenémet?', qLicense: 'Felhasználhatom az elkészült dalokat?',
+    qLora: 'Betaníthatom a saját stílusomra?', qAgent: 'Használhatja MI-ügynök?',
+    qInside: 'Mit tartalmaz a letöltés?', qBuilt: 'Hogyan épül fel a stúdió?', updated: 'Frissítve',
+    stars: 'GitHub-csillagok', reviewsTitle: 'Közösségi bemutatók', reviewsSub: 'A közösség videós ismertetői és útmutatói.',
+    reviewsCta: 'Ismertetőt vagy útmutatót készítettél? Tedd a projekt linkjét a leírásba. A legjobbakat itt bemutatjuk. A videódat itt küldheted el:',
+    reviewsMore: 'Továbbiak',
+  },
   en: { starCta: 'Star on GitHub', download: 'Download', moreSamples: 'More examples', faqTitle: 'Questions', qGpu: 'What graphics card do I need?', qFree: 'Is it free?', aFree: 'Yes. The studio is free and open source, and the models download for free from inside it.', qOffline: 'Does it work offline? Is my music sent anywhere?', qLicense: 'Can I use the songs I make?', qLora: 'Can I train it on my own style?', qAgent: 'Can an AI agent use it?', qInside: 'What is inside the download?', qBuilt: 'How is it built?', updated: 'Updated', stars: 'GitHub stars', reviewsTitle: 'Community reviews', reviewsSub: 'Video reviews and tutorials made by the community.', reviewsCta: 'Made a review or tutorial? Put a link to the project in the description — we feature the best here. Send yours through', reviewsMore: 'More' },
   ru: { starCta: 'Поставить звезду', download: 'Скачать', moreSamples: 'Ещё примеры', faqTitle: 'Вопросы', qGpu: 'Какая нужна видеокарта?', qFree: 'Это бесплатно?', aFree: 'Да. Студия бесплатная и с открытым кодом, модели скачиваются бесплатно прямо из неё.', qOffline: 'Работает ли без интернета? Уходит ли куда-то моя музыка?', qLicense: 'Можно ли использовать сделанные песни?', qLora: 'Можно ли обучить её своему стилю?', qAgent: 'Может ли ею управлять ИИ-агент?', qInside: 'Что внутри установщика?', qBuilt: 'Как она устроена?', updated: 'Обновлено', stars: 'Звёзды на GitHub', reviewsTitle: 'Обзоры от сообщества', reviewsSub: 'Видеообзоры и туториалы, снятые сообществом.', reviewsCta: 'Сняли обзор или туториал? Добавьте ссылку на проект в описание — лучшие попадут сюда. Пришлите свой через', reviewsMore: 'Ещё' },
   zh: { starCta: '在 GitHub 上加星', download: '下载', moreSamples: '更多示例', faqTitle: '常见问题', qGpu: '需要什么显卡？', qFree: '免费吗？', aFree: '是的。工作室免费且开源，模型也可以在其中免费下载。', qOffline: '没有网络能用吗？我的音乐会被上传吗？', qLicense: '生成的歌曲可以使用吗？', qLora: '能用我自己的风格训练吗？', qAgent: 'AI 智能体能操作它吗？', qInside: '安装包里有什么？', qBuilt: '它是如何构建的？', updated: '更新于', stars: 'GitHub 星标', reviewsTitle: '社区评测', reviewsSub: '来自社区的视频评测和教程。', reviewsCta: '做了评测或教程？在简介中加上项目链接——优秀的作品会出现在这里。欢迎投稿：', reviewsMore: '更多' },
@@ -48,6 +62,29 @@ function pictureSize(lang, name) {
   closeSync(handle);
   return [head.readUInt32BE(16), head.readUInt32BE(20)];
 }
+/** Prefer the local capture and mark an English fallback in the page language. */
+function galleryGroup(lang, id, title, pictures) {
+  const cards = pictures.flatMap(([name, caption]) => {
+    const paths = (locale) => [shot(locale, name), `screenshots/${locale}-${name}.png`];
+    const candidates = lang === 'en' ? paths(lang) : [...paths(lang), ...paths('en')];
+    const src = candidates.find((path) => existsSync(join(docs, path)));
+    if (!src) return [];
+    const language = lang !== 'en' && src.startsWith('screenshots/en-') ? GALLERY[lang].english : '';
+    const locale = language ? 'en' : lang;
+    const dimensions = existsSync(join(docs, paths(locale)[1])) ? pictureSize(locale, name) : null;
+    const size = dimensions ? ` width="${dimensions[0]}" height="${dimensions[1]}"` : '';
+    const alt = language ? `${caption} (${language})` : caption;
+    return `      <figure><img src="${src}" alt="${escape(alt)}" loading="lazy"${size} /><figcaption>${escape(caption)}${language ? `<small class="gallery-language">${escape(language)}</small>` : ''}</figcaption></figure>`;
+  });
+  if (!cards.length) return '';
+  return `    <div class="gallery-group" role="group" aria-labelledby="${id}">
+      <h3 id="${id}">${escape(title)}</h3>
+      <div class="gallery">
+${cards.join('\n')}
+      </div>
+    </div>`;
+}
+
 const starsBadge = (alt) => `<img class="stars" src="https://img.shields.io/github/stars/${REPO.replace('https://github.com/', '')}?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="${alt}" height="20" />`;
 
 /** The first sentence of a text: the one line a tile or the hero has room for. */
@@ -61,13 +98,14 @@ function firstSentence(text) {
 function page(lang) {
   const s = STRINGS[lang];
   const w = WORDS[lang];
+  const assetLanguage = lang === 'hu' ? 'en' : lang;
   for (const key of Object.keys(STRINGS.en)) {
     if (!(key in s)) throw new Error(`[ERROR] ${lang} is missing "${key}"`);
   }
   const shotAlt = (name) => {
     const found = s.shots.find(([id]) => id === name);
     if (!found) throw new Error(`[ERROR] no screenshot ${name} in ${lang}`);
-    return found[1];
+    return assetLanguage === lang ? found[1] : `${found[1]} (${GALLERY[lang].english})`;
   };
 
   const alternates = [
@@ -81,20 +119,25 @@ function page(lang) {
     .map((code) => `      <a href="${file(code)}" hreflang="${code}"${code === lang ? ' aria-current="page"' : ''}>${escape(STRINGS[code].label)}</a>`)
     .join('\n');
 
-  const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION} · ${STUDIO.installerMB} MB</small></a>`;
+  const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION}</small></a>`;
 
   const tiles = STUDIO.bento.map(({ feature, shot: name }) => {
     const [title, body] = s.features[feature];
-    const [width, height] = pictureSize(lang, name);
+    const [width, height] = pictureSize(assetLanguage, name);
     return `      <article class="tile">
         <h3>${escape(title)}</h3>
-        <figure class="shot"><img src="${shot(lang, name)}" alt="${escape(shotAlt(name))}" loading="lazy" width="${width}" height="${height}" /></figure>
+        <figure class="shot"><img src="${shot(assetLanguage, name)}" alt="${escape(shotAlt(name))}" loading="lazy" width="${width}" height="${height}" /></figure>
         <p>${escape(firstSentence(body))}</p>
       </article>`;
   }).join('\n');
 
   // the gallery holds the screenshots the hero and the tiles do not already show
   const shown = new Set(['01-create', ...STUDIO.bento.map(({ shot: name }) => name)]);
+  const gallery = GALLERY[lang];
+  const newShots = galleryGroup(lang, 'screenshots-new', gallery.newTitle,
+    GALLERY_NAMES.map((name, index) => [name, gallery.captions[index]]));
+  const earlierShots = galleryGroup(lang, 'screenshots-earlier', gallery.earlierTitle,
+    s.shots.filter(([name]) => !shown.has(name)));
   const sampleCard = (sample) => `      <figure class="sample"><figcaption><b>${escape(sample.title)}</b><span>${escape(sample.note[lang])}</span></figcaption><audio controls preload="none" src="samples/${sample.file}"></audio></figure>`;
   const samples = SAMPLES.length ? `  <section id="listen">
     <h2>${escape(s.samplesTitle)}</h2>
@@ -114,7 +157,7 @@ ${SAMPLES.slice(6).map(sampleCard).join('\n')}
     .map(([title, body], index) => `      <li><b><span class="num">${index + 1}</span>${escape(title.replace(/\s*[—-]\s*$/, ''))}</b><span>${escape(capital(body))}</span></li>`)
     .join('\n');
 
-  const sp = STUDIO.speed?.[lang];
+  const sp = lang === 'hu' ? HU_SITE.speed : STUDIO.speed?.[lang];
   const speed = sp ? `  <section id="speed">
     <h2>${escape(sp.title)}</h2>
     <p class="sub">${escape(sp.sub)}</p>
@@ -161,10 +204,10 @@ ${s.inside.map((row) => `            <tr>${row.map((cell) => `<td>${escape(cell)
       {
         '@type': 'SoftwareApplication', '@id': `${SITE}#app`, name: NAME, url: pageUrl(lang), inLanguage: lang,
         description: s.description, applicationCategory: 'MultimediaApplication', applicationSubCategory: 'AI music generation',
-        operatingSystem: 'Windows 10, Windows 11', softwareVersion: VERSION, fileSize: `${STUDIO.installerMB} MB`,
+        operatingSystem: ['Windows 10', 'Windows 11', 'Linux', 'macOS'], softwareVersion: VERSION,
         downloadUrl: `${REPO}/releases/latest`, isAccessibleForFree: true, license: 'https://opensource.org/licenses/MIT',
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        image: `${SITE}og-${lang}.jpg`, screenshot: `${SITE}${shot(lang, '01-create')}`,
+        image: `${SITE}og-${assetLanguage}.jpg`, screenshot: `${SITE}${shot(assetLanguage, '01-create')}`,
         codeRepository: REPO, sameAs: [REPO], author: { '@id': author['@id'] }, dateModified: STUDIO.updated,
       },
       author,
@@ -215,13 +258,13 @@ ${alternates}
 <meta property="og:description" content="${escape(s.description)}" />
 <meta property="og:url" content="${pageUrl(lang)}" />
 <meta property="og:locale" content="${lang}" />
-<meta property="og:image" content="${SITE}og-${lang}.jpg" />
+<meta property="og:image" content="${SITE}og-${assetLanguage}.jpg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="${escape(s.heroTitle)}" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="${SITE}og-${lang}.jpg" />
-<link rel="preload" as="image" href="${shot(lang, '01-create')}" fetchpriority="high" />
+<meta name="twitter:image" content="${SITE}og-${assetLanguage}.jpg" />
+<link rel="preload" as="image" href="${shot(assetLanguage, '01-create')}" fetchpriority="high" />
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 <style>
 ${css.trimEnd()}
@@ -254,7 +297,7 @@ ${nav}
       <a class="btn" href="${REPO}">${escape(w.starCta)}${starsBadge(escape(w.stars))}</a>
     </div>
     <p class="note">${escape(s.ctaNote)}</p>
-    <figure class="hero-shot"><img src="${shot(lang, '01-create')}" alt="${escape(shotAlt('01-create'))}" width="1600" height="1000" fetchpriority="high" /></figure>
+    <figure class="hero-shot"><img src="${shot(assetLanguage, '01-create')}" alt="${escape(shotAlt('01-create'))}" width="${pictureSize(assetLanguage, '01-create')[0]}" height="${pictureSize(assetLanguage, '01-create')[1]}" fetchpriority="high" /></figure>
   </section>
 
 ${samples}  <section id="features">
@@ -267,9 +310,7 @@ ${tiles}
 ${reviews}  <section id="screenshots">
     <h2>${escape(s.shotsTitle)}</h2>
     <p class="sub">${escape(s.shotsSub)}</p>
-    <div class="gallery">
-${s.shots.filter(([name]) => !shown.has(name)).map(([name, caption]) => `      <figure><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="1600" height="1000" /><figcaption>${escape(caption)}</figcaption></figure>`).join('\n')}
-    </div>
+${[newShots, earlierShots].filter(Boolean).join('\n')}
   </section>
 
 ${speed}  <section id="start">
@@ -340,7 +381,8 @@ fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/r
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const size = new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 }).format(installer.size / 1000000);
+    const label = release.tag_name + ' · ' + size;
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
@@ -355,29 +397,20 @@ function donatePage() {
   const family = FAMILY
     .map(([id, label, url]) => `    <a href="${url}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('\n');
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Support the work · ${NAME}</title>
-<link rel="canonical" href="${SITE}donate.html" />
-<link rel="icon" type="image/png" href="logo.png" />
-<style>
-${css.trimEnd()}
-.donate,.donate-lang{--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent:var(--pink);--accent-ink:#f472b6;--on-accent:#fff;--accent-soft:rgba(236,72,153,.12);--accent-line:rgba(236,72,153,.34);--r:16px;--r2:12px;--r3:8px;--fs-s:13px;--fs-m:15px;--btn:44px;--btn-s:36px;--maxw:900px;--ease:cubic-bezier(.33,1,.68,1);--font:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif}
-${DONATE['donate.css']}
-.donate .hero .apps{text-align:left}
-</style>
-</head>
-<body data-hub-app="${STUDIO.id}">
-<header>
+  return sharedDonatePage({
+    app: STUDIO.id,
+    title: `Support the work · ${NAME}`,
+    canonical: `${SITE}donate.html`,
+    icon: '<link rel="icon" type="image/png" href="logo.png" />',
+    siteCss: css,
+    tokens: '--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent:var(--pink);--accent-ink:#f472b6;--on-accent:#fff;--accent-soft:rgba(236,72,153,.12);--accent-line:rgba(236,72,153,.34);',
+    header: (lang) => `<header>
   <div class="utility"><div class="wrap utility-bar">
     <nav class="family" aria-label="Studios">
 ${family}
     </nav>
     <div class="donate-lang">
-${DONATE['donate-lang.html']}
+${lang}
     </div>
   </div></div>
   <div class="wrap bar">
@@ -385,14 +418,8 @@ ${DONATE['donate-lang.html']}
     <div class="name">${NAME}</div>
     <a class="head-github" href="${REPO}">GitHub${starsBadge('GitHub stars')}</a>
   </div>
-</header>
-
-<main class="wrap donate">
-${DONATE['donate-body.html']}
-</main>
-</body>
-</html>
-`;
+</header>`,
+  });
 }
 
 for (const lang of ORDER) {
@@ -400,7 +427,11 @@ for (const lang of ORDER) {
   console.log(`[OK] docs/${file(lang)}`);
 }
 writeFileSync(join(docs, 'donate.html'), donatePage(), 'utf8');
-console.log('[OK] docs/donate.html');
+console.log(`[OK] docs/donate.html, docs/donate-img (${syncDonateImages(docs).length} pictures)`);
+// The same donation block on GitHub: the Sponsor button, DONATE.<lang>.md and the README widget.
+const { writeGithubDonate, readmesOf } = await import(pathToFileURL(join(dirname(DONATE_MODULE), 'github.mjs')).href);
+const github = writeGithubDonate(join(docs, '..'), { donatePage: `${SITE}donate.html`, readmes: readmesOf(join(docs, '..')) });
+console.log(`[OK] .github/FUNDING.yml, DONATE (${github.langs.join(', ')}), README donation widget`);
 
 // The sitemap names every language of the page and ties them together, as the pages do.
 const links = [...ORDER.map((code) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${pageUrl(code)}"/>`),
