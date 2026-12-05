@@ -1249,33 +1249,31 @@ impl EngineOptions {
     fn cuda_build(&self) -> Option<hardware::CudaBuild> {
         use music_engine::yue_server::ComputeBackend;
         match self.backend {
-            ComputeBackend::Cuda | ComputeBackend::Auto => self.resolved_cuda_gpu.as_ref().and_then(|card| card.build),
+            ComputeBackend::Cuda | ComputeBackend::Auto => {
+                let wanted = self.resolved_cuda_gpu.as_ref().and_then(|card| card.build)?;
+                // A package carrying only the CUDA 12 build still computes on a card that would take CUDA 13:
+                // its kernels cover every architecture CUDA 13 does. A hand-built engine brings its own folder,
+                // so what the studio ships says nothing about it; the bundled one is only what the package carries.
+                if self.engine_bin.is_some() || env::var_os("YUE_ENGINE_BIN").is_some() {
+                    return Some(wanted);
+                }
+                let bundle = engine_bundle_root();
+                let build = cuda_build_in(wanted, |build| bundle.join(build.folder()).is_dir());
+                if build != wanted {
+                    let line = format!(
+                        "this package carries no {} engine build; the card computes on the {} build, whose kernels cover every card CUDA 13 does",
+                        wanted.folder(),
+                        build.folder()
+                    );
+                    // A start asks this more than once - the log gets the line once.
+                    if music_engine::yue_server::startup_log_tail(1).last() != Some(&format!("[studio] {line}")) {
+                        music_engine::yue_server::note_in_log(&line);
+                    }
+                }
+                Some(build)
+            }
             ComputeBackend::Hip | ComputeBackend::Vulkan | ComputeBackend::Cpu => None,
         }
-    }
-
-    /// The CUDA build this installation can give the card. A hand-built engine
-    /// brings its own folder, so what the studio ships says nothing about it;
-    /// the bundled one is only what the package carries.
-    fn shipped_cuda_build(&self) -> Option<hardware::CudaBuild> {
-        let wanted = hardware::hardware().cuda?;
-        if self.engine_bin.is_some() || env::var_os("YUE_ENGINE_BIN").is_some() {
-            return Some(wanted);
-        }
-        let bundle = engine_bundle_root();
-        let build = cuda_build_in(wanted, |build| bundle.join(build.folder()).is_dir());
-        if build != wanted {
-            let line = format!(
-                "this package carries no {} engine build; the card computes on the {} build, whose kernels cover every card CUDA 13 does",
-                wanted.folder(),
-                build.folder()
-            );
-            // A start asks this more than once - the log gets the line once.
-            if music_engine::yue_server::startup_log_tail(1).last() != Some(&format!("[studio] {line}")) {
-                music_engine::yue_server::note_in_log(&line);
-            }
-        }
-        Some(build)
     }
 
     /// Whether the engine will compute on Vulkan: chosen outright, or left to

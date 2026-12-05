@@ -3,6 +3,30 @@
 What changed, newest first. Dates are release dates; the studio is versioned by its
 Windows build.
 
+## 2026-12-05 — 5.5.1
+
+This fork's 5.5.1 is upstream **5.5.0** with the fork's own work carried over: your own GGUF model and your LoRA
+folders are still read in place, and a Linux package carrying only the CUDA 12 engine build still computes on every
+card CUDA 13 does.
+
+### Added
+
+- **Upstream 5.5.0, whole**: this release merges upstream 5.5.0 as it stands - Hungarian and German, LoRA training
+  on Linux, microphone recording, all seven ACE-Step tasks, MiniMax Music3 captions and every other 5.5.0 change in
+  its changelog entry below. Nothing upstream is altered to make the fork's features fit; where the two touched the
+  same code, the fork's behaviour was kept inside upstream's shape.
+
+### Fixed
+
+- **A package with only the CUDA 12 engine build computes on the card again**: upstream's GPU resolver now chooses
+  the build, and the fork's clamp back to what the package carries sits on top of it - a Turing or newer card on a
+  driver from 580 takes the CUDA 12 build when no CUDA 13 folder ships, and never the other way round.
+- **LoRAs taken from a folder on another disk are linked, not copied, under upstream's folder routing too**: the
+  linking now lives in the shared import path, so the studio's kept folders, the general folder import and ACE-Step
+  or MiniMax weights alike take a symbolic link across drives.
+- **Settings saves through upstream's writer keep the fork's fields**: the folder of your own models and the LoRA
+  folders are written with every other setting and restored at start.
+
 ## 2026-12-02 — 5.5.0
 
 ### Added
