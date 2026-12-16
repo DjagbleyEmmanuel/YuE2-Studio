@@ -3,6 +3,29 @@
 What changed, newest first. Dates are release dates; the studio is versioned by its
 Windows build.
 
+## 2026-12-16 — 6.0.1
+
+This fork's 6.0.1 is upstream **6.0.0** with the fork's own work carried over: your own GGUF model and your LoRA
+folders are still read in place, and a Linux package carrying only the CUDA 12 engine build still computes on every
+card CUDA 13 does.
+
+### Added
+
+- **Upstream 6.0.0, whole**: ACE Music V1 Flash with its three engines and ten presets, a full-screen lyrics and
+  style editor, Flash LM and sound adapters, compare recordings on the same charts, sound analysis with
+  Richness and Mastering, single-stem processing with recombining, the Harmonizer, album-folder import, moving
+  the library to another drive, ten new visualizer effects, persistent library filters, `YUE_STUDIO_PORT`, and
+  the rest of 6.0.0's changelog entry below. Upstream brands the project Ultimate Music Studio (UMS); the
+  package and app directory keep the YuE2 Studio name, so updates continue as usual.
+
+### Fixed
+
+- **A package with only the CUDA 12 engine build computes on the card again**: the fork's clamp to the build the
+  package carries sits on top of upstream's GPU resolver, as it did on 5.5.0.
+- **LoRA folders kept in place survive upstream's shared adapter library**: upstream made the installing list
+  shared between adapter families, and the fork's folder-read lock stays beside it, so kept folders are still
+  read one at a time and linked rather than copied.
+
 ## 2026-12-15 — 6.0.0
 
 ### Added
