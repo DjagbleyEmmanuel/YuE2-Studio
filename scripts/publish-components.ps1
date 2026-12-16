@@ -6,7 +6,7 @@ both live sources, sign it with the studio's updater key and verify it.
 The new pair in docs/ is kept only if installation and verification both succeed.
 
   scripts/publish-components.ps1            # check, sign, leave the result for a commit
-  scripts/publish-components.ps1 -SkipFetch # sign without downloading (data unchanged)
+  scripts/publish-components.ps1 -SkipFetch # skip full downloads, still probe public engine links
 
 The site serves docs/ of main: the catalogue reaches studios when the commit is on main.
 The key is the one build-release.ps1 uses: %USERPROFILE%\.tauri\yue2-studio.key and
@@ -41,6 +41,25 @@ function Assert-Download([string]$Name, $Entry, $PreviousEntries, [string]$Temp)
             $sha = (Get-FileHash -Algorithm SHA256 $Temp).Hash.ToLowerInvariant()
             if ($length -ne $Entry.bytes -or $sha -ne $Entry.sha256) {
                 throw "[ERROR] ${Name}: $url served $length bytes, SHA $sha; the table says $($Entry.bytes), $($Entry.sha256)"
+            }
+        } finally { Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Assert-PublicEngineArchives($Data, [string]$Temp) {
+    # HEAD may already contain an unpublished candidate. Probe the actual public
+    # URLs even when the full archive was verified locally or in a previous run.
+    $urls = foreach ($entry in $Data.engines) { $entry.url; $entry.mirrors }
+    $urls += foreach ($property in $Data.files.PSObject.Properties) {
+        foreach ($link in (@($property.Value.url) + @($property.Value.mirrors))) {
+            if ($property.Name -like 'recipe-*' -or $link -like 'https://github.com/*/releases/download/*') { $link }
+        }
+    }
+    foreach ($url in ($urls | Where-Object { $_ } | Sort-Object -Unique -CaseSensitive)) {
+        try {
+            $result = curl.exe -q -fsSL --retry 2 --max-time 45 --range 0-15 --max-filesize 16 -o $Temp -w '%{http_code}:%{size_download}' $url
+            if ($LASTEXITCODE -ne 0 -or $result -ne '206:16') {
+                throw "[ERROR] public engine archive unavailable or invalid range response (${result}): $url"
             }
         } finally { Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue }
     }
@@ -100,6 +119,7 @@ try {
     Invoke-Native 'the catalogue tables do not assemble' { python (Join-Path $root 'distribution\components-src\build_catalogue.py') $next }
 
     $data = Get-Content -Raw -Encoding utf8 $next | ConvertFrom-Json
+    Assert-PublicEngineArchives $data (Join-Path $work 'probe')
     if (-not $SkipFetch) {
         $temp = Join-Path $work 'download'
         foreach ($property in $data.files.PSObject.Properties) {
@@ -129,7 +149,19 @@ try {
     Invoke-Native 'could not stamp the sequence' { python -c "import json,sys,datetime;p=sys.argv[1];d=json.load(open(p,encoding='utf-8'));d['sequence']=int(sys.argv[2]);d['published']=datetime.date.today().isoformat();open(p,'w',encoding='utf-8',newline='\n').write(json.dumps(d,ensure_ascii=False,indent=1)+'\n')" $next $sequence }
 
     Push-Location (Join-Path $root 'desktop')
-    try { Invoke-Native 'signing failed' { npx tauri signer sign $next } } finally { Pop-Location }
+    try {
+        $schemaFile = Join-Path $root 'config/training-schemas.json'
+        if (Test-Path -LiteralPath $schemaFile) {
+            # Preserve all other catalogue bytes (including dates and large numeric values).
+            $schemas = [IO.File]::ReadAllText($schemaFile).Trim()
+            if (!$schemas.StartsWith('[')) { throw 'training-schemas.json must be a JSON array' }
+            ConvertFrom-Json -InputObject $schemas -ErrorAction Stop | Out-Null
+            $body = [IO.File]::ReadAllText($next)
+            if (!$body.StartsWith('{') -or $body -match '"training_schemas"\s*:') { throw 'Unexpected catalogue structure' }
+            [IO.File]::WriteAllText($next, $body.Insert(1, '"training_schemas":' + $schemas + ','), [Text.UTF8Encoding]::new($false))
+        }
+        Invoke-Native 'signing failed' { npx tauri signer sign $next }
+    } finally { Pop-Location }
     if (-not (Test-Path "$next.sig")) { throw '[ERROR] no signature was written' }
 
     $names = 'components.json', 'components.json.sig'

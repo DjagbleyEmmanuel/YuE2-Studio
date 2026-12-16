@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Linux x86-64 .deb and AppImage, built on this machine in an Ubuntu 22.04 container (glibc 2.35, so they run there and on anything newer; Docker under WSL on
 # Windows) from the committed HEAD. Only the .dmg is built on GitHub (release-unix.yml): there is no Mac here.
-#   scripts/build-linux-docker.sh <output folder> [cache folder]
+#   scripts/build-linux-docker.sh <output folder> [cache folder] [studio|flash]
 # The cache keeps Rust, Node, the cargo target and the engine build between runs.
 set -euo pipefail
 
@@ -45,7 +45,7 @@ if [ "${1:-}" = "--inside" ]; then
   if [ "${YUE_CUDA13:-0}" = "1" ]; then
     echo "[..] CUDA $cuda"
     nvidia_repo
-    apt-get install -y -q --no-install-recommends -o Acquire::Retries=5 -o Dir::Cache::Archives=/cache/apt cuda-nvcc-$cuda cuda-cudart-dev-$cuda libcublas-dev-$cuda >/dev/null
+    apt-get install -y -q --no-install-recommends -o Acquire::Retries=5 -o Dir::Cache::Archives=/cache/apt cuda-nvcc-$cuda cuda-cudart-dev-$cuda cuda-nvml-dev-$cuda libcublas-dev-$cuda >/dev/null
     export PATH=/usr/local/cuda-13.3/bin:$PATH
   else
     echo "[..] CUDA 13 skipped (YUE_CUDA13=0): the package carries the CUDA 12 build"
@@ -71,12 +71,27 @@ if [ "${1:-}" = "--inside" ]; then
   else
     echo "[..] CUDA 12.9 from the NVIDIA repository"
     nvidia_repo
-    apt-get install -y -q --no-install-recommends -o Acquire::Retries=5 -o Dir::Cache::Archives=/cache/apt cuda-nvcc-12-9 cuda-cudart-dev-12-9 libcublas-dev-12-9 >/dev/null
+    apt-get install -y -q --no-install-recommends -o Acquire::Retries=5 -o Dir::Cache::Archives=/cache/apt cuda-nvcc-12-9 cuda-cudart-dev-12-9 cuda-nvml-dev-12-9 libcublas-dev-12-9 >/dev/null
   fi
-  echo "[..] source $(git -c safe.directory=/src -C /src rev-parse --short HEAD)"
+  revision=$(git -c safe.directory=/src -C /src rev-parse HEAD)
+  echo "[..] source $revision"
   rm -rf /cache/src && mkdir -p /cache/src
-  git -c safe.directory=/src -C /src archive HEAD | tar -x -C /cache/src
+  git -c safe.directory=/src -C /src archive "$revision" | tar -x -C /cache/src
   cd /cache/src
+  if [[ ${2:-studio} == flash ]]; then
+    export YUE_ENGINE_BUILD_ROOT=/cache/flash
+    for target in ace-server am-server; do
+      for backend in cpu cuda13 cuda12 cuda12-volta vulkan; do
+        if [[ $target == am-server && $backend == cuda12-volta ]]; then continue; fi
+        bash scripts/build-recipe-runtime.sh "$target" "$backend" /out
+      done
+    done
+    exit 0
+  fi
+  # An archive has no .git. Read history from the read-only mount at the
+  # exact revision archived above, writing only inside the build tree.
+  (cd /src && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/src \
+    node /cache/src/scripts/changelog.mjs --revision "$revision")
   export CARGO_TARGET_DIR=/cache/target
   mkdir -p /cache/target
   ln -sfn /cache/target desktop/src-tauri/target
@@ -143,4 +158,5 @@ if [ -n "$cuda12_host" ]; then
   echo "[..] cuBLAS from $cuda12_host"
   mounts=(-v "$cuda12_host:/cuda12-host:ro")
 fi
-docker run --rm -e YUE_CUDA13="${YUE_CUDA13:-0}" -v "$repo:/src:ro" -v "$(cd "$out" && pwd):/out" -v "$cache:/cache" ${mounts[@]+"${mounts[@]}"} ubuntu:22.04 bash /out/.build-linux-docker.sh --inside
+case ${3:-studio} in studio|flash) ;; *) echo 'Expected studio or flash' >&2; exit 2 ;; esac
+docker run --rm -e YUE_CUDA13="${YUE_CUDA13:-0}" -v "$repo:/src:ro" -v "$(cd "$out" && pwd):/out" -v "$cache:/cache" ${mounts[@]+"${mounts[@]}"} ubuntu:22.04 bash /out/.build-linux-docker.sh --inside "${3:-studio}"
